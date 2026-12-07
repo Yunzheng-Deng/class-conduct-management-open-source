@@ -1,4 +1,5 @@
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
+import {createAgentRoutes} from './agent.js';
 import {createAdvisorCadres} from './advisor-cadres.js';
 import {createAdvisorAccess} from './advisor.js';
 import {recordDateOrder} from './record-order.js';
@@ -169,8 +170,26 @@ async function login(request, env, data) {
   return json({ user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
 }
 
-async function summary(db, user, semesterId, selected) {
+function studentFilter(where,args,user,studentIds){
+  if(user.role==='student'){where.push('m.student_id=?');args.push(user.student_id);}
+  if(studentIds) {
+    where.push(studentIds.length?`m.student_id IN (${studentIds.map(()=>'?').join(',')})`:'0');
+    args.push(...studentIds);
+  }
+}
+function semesterRows(db) {
+  return all(db,'SELECT * FROM semesters ORDER BY start_date DESC',[]);
+}
+function roster(db,user,sem) {
+  const where=['m.semester_id=?'],args=[sem.id];
+  studentFilter(where,args,user);
+  return all(db,`SELECT m.id AS member_id,m.student_id,m.student_no_snapshot AS student_no,m.name_snapshot AS name
+    FROM semester_students m WHERE ${where.join(' AND ')} ORDER BY m.student_no_snapshot COLLATE BINARY`,args);
+}
+async function summary(db, user, semesterId, selected, studentIds) {
   const sem = selected || await current(db, semesterId);
+  const where=['m.semester_id=?'],args=[sem.base_score_tenths,sem.id,sem.id];
+  studentFilter(where,args,user,studentIds);
   const rows = await all(db, `SELECT m.id AS member_id,m.student_id,m.student_no_snapshot AS student_no,m.name_snapshot AS name,
     COALESCE(SUM(CASE WHEN r.status='valid' AND r.score_tenths>0 THEN r.score_tenths ELSE 0 END),0) AS plus,
     COALESCE(SUM(CASE WHEN r.status='valid' AND r.score_tenths<0 THEN -r.score_tenths ELSE 0 END),0) AS minus,
@@ -189,15 +208,15 @@ async function summary(db, user, semesterId, selected) {
       WHERE member.semester_id=? AND attendance.status='valid'
       GROUP BY attendance.semester_student_id
     ) a ON a.semester_student_id=m.id
-    WHERE m.semester_id=? ${user.role === 'student' ? 'AND m.student_id=?' : ''}
-    GROUP BY m.id ORDER BY m.student_no_snapshot COLLATE BINARY`, [sem.base_score_tenths, sem.id, sem.id, ...(user.role === 'student' ? [user.student_id] : [])]);
+    WHERE ${where.join(' AND ')}
+    GROUP BY m.id ORDER BY m.student_no_snapshot COLLATE BINARY`, args);
   return { semester: sem, rows };
 }
-async function records(db, user, params) {
-  const sem = await current(db, params.get('semester'));
+async function records(db, user, params, selected, studentIds) {
+  const sem = selected || await current(db, params.get('semester'));
   const wheres = ['m.semester_id=?'], args = [sem.id];
-  if (user.role === 'student') { wheres.push('m.student_id=?'); args.push(user.student_id); }
-  if (params.get('student')) { wheres.push('m.student_id=?'); args.push(params.get('student')); }
+  studentFilter(wheres,args,user,studentIds);
+  if (!selected && params.get('student')) { wheres.push('m.student_id=?'); args.push(params.get('student')); }
   if (params.get('reason')) { wheres.push('r.reason_code=?'); args.push(params.get('reason')); }
   if (params.get('reasonText')) { wheres.push('INSTR(v.name,?)>0'); args.push(clean(params.get('reasonText'),'查询事由',80)); }
   if(params.get('from')||params.get('to'))wheres.push("r.occurred_on GLOB '????-??-??'");
@@ -220,9 +239,20 @@ async function duplicateRows(db, members, reason, occurredOn, excluded = '',reas
     FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE r.semester_student_id IN (${members.map(() => '?').join(',')})
     AND (r.reason_code=? OR v.name=?) AND r.occurred_on=? AND r.status='valid' AND r.id!=?`, [...members, reason,reasonName, occurredOn, excluded]);
 }
-async function addRecords(db, user, data) {
+function scoreReason(db,id){
+  return first(db,`SELECT r.*,r.enabled=1 AND r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) AS available
+    FROM reason_versions r WHERE r.id=?`,[id]);
+}
+function scoreDate(semester, value){
+  if (!isDateLabel(value) && (value<semester.start_date || value>semester.end_date))
+    fail(409,'学期已归档或日期不在当前学期范围内');
+}
+function scoreSnapshot(date,reason,scoreTenths,source,status,version){
+  return {date,reason,scoreTenths,source,status,version};
+}
+async function prepareAddRecords(db, user, data, selected) {
   user=await recordWriter(db,user,staff,fail);
-  const sem = await current(db, clean(data.semesterId, '学期ID', 80)); writeSemester(sem);
+  const sem = selected || await current(db, clean(data.semesterId, '学期ID', 80)); writeSemester(sem);
   if (!Array.isArray(data.memberIds)) fail(400, '请选择学生');
   const members = [...new Set(data.memberIds)];
   if (!members.length || members.length > 47 || members.some(x => typeof x !== 'string' || x.length > 80)) fail(400, '请选择1至47名学生');
@@ -231,18 +261,20 @@ async function addRecords(db, user, data) {
   const occurredOn = recordDate(data.date), source = sourceNote(data.source);
   const manual=Object.hasOwn(data,'reason')||Object.hasOwn(data,'points');
   const prepared=manual?freeReason(db,user,data.reason,data.points):null;
-  const reason = prepared?.reason||await first(db, 'SELECT * FROM reason_versions WHERE id=?', [clean(data.reasonId, '事由', 80)]);
+  const reason = prepared?.reason||await scoreReason(db,clean(data.reasonId,'事由',80));
   if (!reason) fail(400, '事由不存在');
-  const existing = await all(db, `SELECT r.*,v.name AS reason_name,COALESCE(o.advisor_id,r.created_by) AS submitted_by
+  const existing = selected?[]:await all(db, `SELECT r.*,v.name AS reason_name,COALESCE(o.advisor_id,r.created_by) AS submitted_by
     FROM score_records r JOIN reason_versions v ON v.id=r.reason_version_id
     LEFT JOIN advisor_record_operators o ON o.entity_type='record' AND o.entity_id=r.id AND o.version=1
     WHERE r.submission_id=?`, [submission]);
   if (existing.length) {
     const submitter=user.advisorIdentity?.id??user.id;
     if (existing.length === members.length && existing.every(r => members.includes(r.semester_student_id) && r.submitted_by === submitter && (manual?r.reason_name===reason.name&&r.score_tenths===reason.score_tenths:r.reason_version_id===reason.id) && r.occurred_on === occurredOn && r.source_note === source))
-      return json({ saved: existing.length, alreadySaved: true });
+      return {alreadySaved:existing.length};
     fail(409, '提交编号已经使用，请刷新后重新提交');
   }
+  scoreDate(sem,occurredOn);
+  if(!manual&&!reason.available)fail(409,'分值标准已更新，请刷新并重新选择事由');
   const validMembers = await all(db, `SELECT id FROM semester_students WHERE semester_id=? AND id IN (${members.map(() => '?').join(',')})`, [sem.id, ...members]);
   if (validMembers.length !== members.length) fail(400, '所选学生不属于本学期');
   const duplicates = await duplicateRows(db, members, reason.reason_code, occurredOn,'',reason.name);
@@ -250,19 +282,22 @@ async function addRecords(db, user, data) {
   const t = now();
   const records=members.map(member=>({id:uuid(),member}));
   const attribution=records.flatMap(({id})=>recordOperator(db,user,'record',id,1,t));
-  await db.batch([...(prepared?[prepared.statement]:[]),...attribution,...insertMany(db, 'score_records', [
+  const statements=[...(prepared?[prepared.statement]:[]),...attribution,...insertMany(db, 'score_records', [
     'id','submission_id','semester_student_id','reason_version_id','reason_code','score_tenths','occurred_on','source_note','status','version',
     'created_by','created_at','updated_by','updated_at','voided_at','operation_reason','duplicate_confirmed'
   ], records.map(({id,member}) => [id, submission, member, reason.id, reason.reason_code, reason.score_tenths, occurredOn, source, 'valid', 1,
-    user.id, t, user.id, t, null, data.confirmDuplicate === true ? '新增记录；已确认重复录入' : '新增记录', data.confirmDuplicate === true ? 1 : 0]))]);
-  return json({ saved: members.length }, 201);
+    user.id, t, user.id, t, null, data.confirmDuplicate === true ? '新增记录；已确认重复录入' : '新增记录', data.confirmDuplicate === true ? 1 : 0]))];
+  const changes=records.map(({id,member})=>({id,memberId:member,before:null,
+    after:scoreSnapshot(occurredOn,reason.name,reason.score_tenths,source,'valid',1),deltaTenths:reason.score_tenths}));
+  return {statements,changes};
 }
-async function changeRecord(db, user, id, data) {
+async function prepareChangeRecord(db, user, id, data, selected) {
   user=await recordEditor(db,user,data,staff,fail);
   const old = await first(db, 'SELECT r.*,m.semester_id,v.name AS reason_name FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE r.id=?', [id]);
   if (!old) fail(404, '记录不存在');
+  if(selected&&old.semester_id!==selected.id)fail(404,'该记录不属于所选学期');
   if(old.submission_id.startsWith('attendance:'))fail(409,'此扣分与考勤关联，请在考勤登记中修改、作废或恢复');
-  const sem = await current(db, old.semester_id); writeSemester(sem);
+  const sem = selected || await current(db, old.semester_id); writeSemester(sem);
   if (!Number.isInteger(data.version) || data.version !== old.version) fail(409, '记录已被他人更新，请刷新后重试');
   const op = data.action;
   if (!['update','void','restore'].includes(op)) fail(400, '未知操作');
@@ -273,23 +308,28 @@ async function changeRecord(db, user, id, data) {
     prepared=freeReason(db,user,data.reason,data.points);
     if(prepared.reason.name!==old.reason_name||prepared.reason.score_tenths!==old.score_tenths)reason=prepared.reason;else prepared=null;
   }else if (op === 'update' && data.reasonId && data.reasonId !== old.reason_version_id) {
-    reason = await first(db, 'SELECT * FROM reason_versions WHERE id=?', [data.reasonId]);
+    reason = await scoreReason(db,clean(data.reasonId,'事由',80));
     if (!reason) fail(400, '事由不存在');
+    if(!reason.available)fail(409,'分值标准已更新，请刷新并重新选择事由');
   }
   const occurredOn = op === 'update' ? recordDate(data.date) : old.occurred_on;
+  scoreDate(sem,occurredOn);
   const source = op === 'update' && data.source!==undefined ? sourceNote(data.source) : old.source_note;
   const explanation = clean(data.explanation, '操作原因', 500);
   const duplicates = op === 'void' ? [] : await duplicateRows(db, [old.semester_student_id], reason.reason_code, occurredOn, id,reason.name);
   if (duplicates.length && data.confirmDuplicate !== true) fail(409, '已有相同事项，是否确认继续写入？', { code: 'DUPLICATE', duplicates });
   const t = now();
   const original=op==='update'&&(reason.name!==old.reason_name||reason.score_tenths!==old.score_tenths||occurredOn!==old.occurred_on||source!==old.source_note)?'':old.original_text;
-  const results = await db.batch([...recordOperator(db,user,'record',id,old.version+1,t),...(prepared?[prepared.statement]:[]),stmt(db, `UPDATE score_records SET reason_version_id=?,reason_code=?,score_tenths=?,occurred_on=?,source_note=?,status=?,version=?,
+  const status=op==='void'?'void':'valid',version=old.version+1;
+  const statements=[...recordOperator(db,user,'record',id,version,t),...(prepared?[prepared.statement]:[]),stmt(db, `UPDATE score_records SET reason_version_id=?,reason_code=?,score_tenths=?,occurred_on=?,source_note=?,status=?,version=?,
     updated_by=?,updated_at=?,voided_at=?,operation_reason=?,duplicate_confirmed=?,original_text=? WHERE id=?`, [reason.id, reason.reason_code, reason.score_tenths,
-    occurredOn, source, op === 'void' ? 'void' : 'valid',old.version+1, user.id, t, op === 'void' ? t : null,
-    explanation + (data.confirmDuplicate === true ? '；已确认重复录入' : ''), data.confirmDuplicate === true ? 1 : 0,original, id])]);
-  const result=results.at(-1);
-  if (!result.meta.changes) fail(409, '记录已被他人更新，请刷新后重试');
-  return json({ saved: true });
+    occurredOn, source, status,version, user.id, t, op === 'void' ? t : null,
+    explanation + (data.confirmDuplicate === true ? '；已确认重复录入' : ''), data.confirmDuplicate === true ? 1 : 0,original, id])];
+  const changes=[{id,memberId:old.semester_student_id,
+    before:scoreSnapshot(old.occurred_on,old.reason_name,old.score_tenths,old.source_note,old.status,old.version),
+    after:scoreSnapshot(occurredOn,reason.name,reason.score_tenths,source,status,version),
+    deltaTenths:(status==='valid'?reason.score_tenths:0)-(old.status==='valid'?old.score_tenths:0)}];
+  return {statements,changes};
 }
 
 async function importRoster(db, user, data) {
@@ -456,12 +496,18 @@ async function logs(db, user, params) {
 
 const advisorCadres=createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,now,offices:OFFICES});
 const advisorAccess=createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword,verifyPassword,digest,sessionCookie,publicUser,passwordPolicy,body,now,hours,uuid,hex});
-const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason});
+const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter});
 const conductNotice=createConductNotice({first,all,fail,json,body,current,writeSemester,admin,audit,validDate});
+const agent=createAgentRoutes({
+  stmt,first,all,fail,json,clean,date,body,digest,now,hours,uuid,hex,current,writeSemester,
+  publicUser,semesterRows,roster,summary,records,attendance:attendanceRoutes,
+  prepareAddRecords,prepareChangeRecord,recordWriter,staff,advisorAccount:advisorAccess.agentAccount
+});
 async function route(request, env) {
   const url = new URL(request.url), path = url.pathname, method = request.method;
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
   if (!env.DB) fail(503, '尚未绑定D1数据库DB');
+  if(path==='/api/agent/v1'||path.startsWith('/api/agent/v1/'))return agent.api(request,env,url);
   if (!['GET','POST'].includes(method)) fail(405, '不支持此请求方式');
   if (method === 'POST') {
     const origin = request.headers.get('origin');
@@ -490,7 +536,7 @@ async function route(request, env) {
       return json({initialized:!!(await first(env.DB,'SELECT id FROM users LIMIT 1')),user:null});
     }
     if(user.must_change_password)return json({initialized:true,user:publicUser(user)});
-    const semesters=await all(db,'SELECT * FROM semesters ORDER BY start_date DESC',[]);
+    const semesters=await semesterRows(db);
     const semester=semesters.find(s=>s.id===url.searchParams.get('semester'))||semesters.find(s=>s.status==='current')||semesters[0];
     const initial=semester?await summary(db,user,semester.id,semester):null;
     return json({initialized:true,user:publicUser(user),semesters,initial});
@@ -518,6 +564,7 @@ async function route(request, env) {
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
+  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user);
   advisorAccess.authorize(request,user,path);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});
@@ -548,16 +595,26 @@ async function route(request, env) {
     const name=encodeURIComponent(`软件技术${classNumber(user)}班考勤操行分记录表-${semester.name}.${data.format}`);
     return new Response(bytes,{headers:{'Content-Type':data.format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/json; charset=utf-8','Content-Disposition':`attachment; filename*=UTF-8''${name}`,'Cache-Control':'no-store'}});
   }
-  if (path==='/api/attendance'||path.startsWith('/api/attendance/'))return attendanceRoutes({request,db,user,path,url});
-  if (path === '/api/semesters' && method === 'GET') return json({ rows: await all(db, 'SELECT * FROM semesters ORDER BY start_date DESC', []) });
+  if (path==='/api/attendance'||path.startsWith('/api/attendance/'))return attendanceRoutes.route({request,db,user,path,url});
+  if (path === '/api/semesters' && method === 'GET') return json({ rows: await semesterRows(db) });
   if (path === '/api/reasons' && method === 'GET') {
     if (url.searchParams.get('history')==='1') { admin(user); return json({ rows: await all(db, 'SELECT * FROM reason_versions ORDER BY reason_code,version DESC', []) }); }
     return json({ rows: await all(db, reasonQuery, []) });
   }
   if (path === '/api/summary' && method === 'GET') return json(await summary(db, user, url.searchParams.get('semester')));
   if (path === '/api/records' && method === 'GET') return json(await records(db, user, url.searchParams));
-  if (path === '/api/records' && method === 'POST') return addRecords(db, user, await body(request));
-  if (path.startsWith('/api/records/') && method === 'POST') return changeRecord(db, user, path.split('/')[3], await body(request));
+  if (path === '/api/records' && method === 'POST') {
+    const plan=await prepareAddRecords(db,user,await body(request));
+    if(plan.alreadySaved)return json({saved:plan.alreadySaved,alreadySaved:true});
+    await db.batch(plan.statements);
+    return json({saved:plan.changes.length},201);
+  }
+  if (path.startsWith('/api/records/') && method === 'POST') {
+    const plan=await prepareChangeRecord(db,user,path.split('/')[3],await body(request));
+    const result=(await db.batch(plan.statements)).at(-1);
+    if(!result.meta.changes)fail(409,'记录已被他人更新，请刷新后重试');
+    return json({saved:true});
+  }
   if (path === '/api/roster' && method === 'POST') return importRoster(db, user, await body(request));
   if (path === '/api/users' && method === 'GET') {
     admin(user); return json({ rows: await all(db, 'SELECT u.id,u.student_id,u.role,u.office_name,u.status,u.must_change_password,u.last_login_at,s.student_no,s.name FROM users u JOIN students s ON s.id=u.student_id ORDER BY s.student_no', []) });
@@ -627,6 +684,7 @@ export default {
           ['FORBIDDEN',403,'账号权限已变更，请重新登录',{}],
           ['ROSTER_FULL',409,'本学期名单已经达到47人，请刷新核对',{}],
           ['UNIQUE constraint',409,'数据已被其他操作更新或已存在，请刷新后重试',{}],
+          ['no such table: agent_',503,'接入令牌功能需要先执行 agent-api-schema.sql',{}],
           ['no such table',503,'数据库尚未初始化，请先执行schema.sql',{}]
         ].find(([key]) => text.includes(key));
         response = known ? json({ error: known[2], ...known[3] }, known[1]) : json({ error: '保存或读取失败，数据未确认保存，请稍后重试', code:'SERVER_ERROR' }, 500);

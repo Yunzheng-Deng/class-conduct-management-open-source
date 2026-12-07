@@ -1,1 +1,8 @@
-{"name":"class-10001-pages","private":true,"type":"module"}
+{
+  "name": "class-10001-pages",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/agent.test.mjs"
+  }
+}

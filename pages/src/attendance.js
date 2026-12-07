@@ -3,7 +3,7 @@ import {recordDateOrder} from './record-order.js';
 import {attendanceTimeText} from '../public/attendance-time.js';
 import {createAttendanceScoring} from './attendance-scoring.js';
 import {isDateLabel} from '../public/record-date.js';
-export function createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date,body,freeReason}){
+export function createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date,body,freeReason,studentFilter}){
   const syncScore=createAttendanceScoring({first,stmt,freeReason});
   const kinds=['leave','absent','late'];
   function fields(data){
@@ -21,27 +21,26 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     if(typeof points!=='number'||!Number.isFinite(points)||points<0||points>10000||Math.abs(points*10-Math.round(points*10))>1e-8)fail(400,'请填写本次扣分，最多1位小数；不扣分时填写0');
     return {kind:data.kind,occurredOn:date(data.date),periods,reason:data.kind==='leave'?clean(data.reason,'请假原因',300):'',deduction:Math.round(points*10)};
   }
-  async function duplicates(db,members,kind,occurredOn,periods,excluded=''){
-    return all(db,`SELECT r.id,r.kind,r.occurred_on,r.periods,m.name_snapshot AS name FROM attendance_records r
-      JOIN semester_students m ON m.id=r.semester_student_id
-      WHERE r.semester_student_id IN (${members.map(()=>'?').join(',')}) AND r.kind=? AND r.occurred_on=? AND r.status='valid' AND r.id!=?
-      AND r.periods=?`,[...members,kind,occurredOn,excluded,periods]);
-  }
   async function warn(db,members,values,data,excluded=''){
-    const existing=await duplicates(db,members,values.kind,values.occurredOn,values.periods,excluded);
+    const slots=members.map(()=>'?').join(',');
+    const queries=[stmt(db,`SELECT r.id,r.kind,r.occurred_on,r.periods,m.name_snapshot AS name FROM attendance_records r
+      JOIN semester_students m ON m.id=r.semester_student_id
+      WHERE r.semester_student_id IN (${slots}) AND r.kind=? AND r.occurred_on=? AND r.status='valid' AND r.id!=? AND r.periods=?`,
+      [...members,values.kind,values.occurredOn,excluded,values.periods])];
     if(values.deduction>0){
-      const manual=await all(db,`SELECT r.id,r.occurred_on,m.name_snapshot AS name,r.score_tenths FROM score_records r
+      queries.push(stmt(db,`SELECT r.id,r.occurred_on,m.name_snapshot AS name,r.score_tenths FROM score_records r
         JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
-        WHERE r.semester_student_id IN (${members.map(()=>'?').join(',')}) AND r.status='valid' AND r.occurred_on=? AND v.name=?
-        AND substr(r.submission_id,1,11)!='attendance:'`,[...members,values.occurredOn,values.kind==='late'?'迟到':'旷课']);
-      existing.push(...manual.map(r=>({...r,kind:values.kind,periods:JSON.stringify([`已存在手工${r.score_tenths/10}分记录；继续会另计本次考勤扣分`])})));
+        WHERE r.semester_student_id IN (${slots}) AND r.status='valid' AND r.occurred_on=? AND v.name=?
+        AND substr(r.submission_id,1,11)!='attendance:'`,[...members,values.occurredOn,values.kind==='late'?'迟到':'旷课']));
     }
+    const [attendance,score]=await db.batch(queries);
+    const existing=[...attendance.results,...(score?.results||[]).map(r=>({...r,kind:values.kind,periods:JSON.stringify([`已存在手工${r.score_tenths/10}分记录；继续会另计本次考勤扣分`])}))];
     if(existing.length&&data.confirmDuplicate!==true)fail(409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE',duplicates:existing});
   }
-  async function list(db,user,params){
-    const sem=await current(db,params.get('semester')),where=['m.semester_id=?'],args=[sem.id];
-    if(user.role==='student'){where.push('m.student_id=?');args.push(user.student_id);}
-    if(params.get('student')){where.push('m.student_id=?');args.push(params.get('student'));}
+  async function list(db,user,params,selected,studentIds){
+    const sem=selected||await current(db,params.get('semester')),where=['m.semester_id=?'],args=[sem.id];
+    studentFilter(where,args,user,studentIds);
+    if(!selected&&params.get('student')){where.push('m.student_id=?');args.push(params.get('student'));}
     if(params.get('from')||params.get('to'))where.push("r.occurred_on GLOB '????-??-??'");
     if(kinds.includes(params.get('kind'))){where.push('r.kind=?');args.push(params.get('kind'));}
     for(const [key,op] of [['from','>='],['to','<=']])if(params.get(key)){where.push('r.occurred_on'+op+'?');args.push(date(params.get(key)));}
@@ -57,49 +56,58 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
       ${base} ORDER BY ${recordDateOrder} LIMIT 100 OFFSET ?`,[...args,sem.start_date,sem.start_date,(page-1)*100])
     ]);
     const count=countResult.results[0],totals=totalsResult.results,rows=rowsResult.results;
-    return json({rows:rows.map(r=>{const value={...r,timeText:attendanceTimeText(r.periods),periods:JSON.parse(r.periods)};return user.role==='student'?Object.fromEntries(['id','student_id','student_no','name','kind','occurred_on','timeText','periods','reason_text','original_text','deduction_tenths','status'].map(k=>[k,value[k]])):value;}),count:count.n,page,totals,semester:sem});
+    return {rows:rows.map(r=>{const value={...r,timeText:attendanceTimeText(r.periods),periods:JSON.parse(r.periods)};return user.role==='student'?Object.fromEntries(['id','student_id','student_no','name','kind','occurred_on','timeText','periods','reason_text','original_text','deduction_tenths','status'].map(k=>[k,value[k]])):value;}),count:count.n,page,totals,semester:sem};
   }
-  async function add(db,user,data){
+  function snapshot(values,status,version){
+    return {date:values.occurredOn,kind:values.kind,periods:JSON.parse(values.periods),timeText:attendanceTimeText(values.periods),
+      reason:values.reason,deductionTenths:values.deduction,status,version};
+  }
+  async function prepareAdd(db,user,data,selected){
     user=await recordWriter(db,user,staff,fail);
-    const sem=await current(db,clean(data.semesterId,'学期ID',80));writeSemester(sem);
+    const sem=selected||await current(db,clean(data.semesterId,'学期ID',80));writeSemester(sem);
     if(!Array.isArray(data.memberIds))fail(400,'请选择学生');
     const members=[...new Set(data.memberIds)];if(!members.length||members.length>47||members.some(n=>typeof n!=='string'||n.length>80))fail(400,'请选择1至47名学生');
     const values=fields(data),submission=clean(data.submissionId,'提交编号',80);
     if(!isDateLabel(values.occurredOn)&&(values.occurredOn<sem.start_date||values.occurredOn>sem.end_date))fail(400,'考勤日期必须在所选学期范围内');
-    const existing=await all(db,`SELECT r.*,COALESCE(o.advisor_id,r.created_by) AS submitted_by
+    const existing=selected?[]:await all(db,`SELECT r.*,COALESCE(o.advisor_id,r.created_by) AS submitted_by
       FROM attendance_records r LEFT JOIN advisor_record_operators o
       ON o.entity_type='attendance' AND o.entity_id=r.id AND o.version=1
       WHERE r.submission_id=?`,[submission]);
     if(existing.length){
       const submitter=user.advisorIdentity?.id??user.id;
-      if(existing.length===members.length&&existing.every(r=>members.includes(r.semester_student_id)&&r.submitted_by===submitter&&r.kind===values.kind&&r.occurred_on===values.occurredOn&&r.periods===values.periods&&r.reason_text===values.reason&&r.deduction_tenths===values.deduction))return json({saved:existing.length,alreadySaved:true});
+      if(existing.length===members.length&&existing.every(r=>members.includes(r.semester_student_id)&&r.submitted_by===submitter&&r.kind===values.kind&&r.occurred_on===values.occurredOn&&r.periods===values.periods&&r.reason_text===values.reason&&r.deduction_tenths===values.deduction))return {alreadySaved:existing.length};
       fail(409,'本次提交已保存，请重新发起录入');
     }
     const valid=await all(db,`SELECT id FROM semester_students WHERE semester_id=? AND id IN (${members.map(()=>'?').join(',')})`,[sem.id,...members]);
     if(valid.length!==members.length)fail(400,'所选学生不属于本学期');
     await warn(db,members,values,data);const t=new Date().toISOString(),confirmed=data.confirmDuplicate===true?1:0;
-    const statements=[];
+    const statements=[],changes=[];
     for(const member of members){
       const row={id:crypto.randomUUID(),semester_student_id:member,kind:values.kind,occurred_on:values.occurredOn,periods:values.periods,status:'valid',deduction_tenths:values.deduction,updated_at:t,duplicate_confirmed:confirmed,operation_reason:confirmed?'新增考勤；已确认重复录入':'新增考勤'};
       statements.push(...recordOperator(db,user,'attendance',row.id,1,t));
       statements.push(stmt(db,`INSERT INTO attendance_records (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,[
         row.id,submission,member,values.kind,values.occurredOn,values.periods,values.reason,'valid',1,user.id,t,user.id,t,null,row.operation_reason,confirmed,values.deduction]));
-      statements.push(...await syncScore(db,user,row));
+      const score=await syncScore(db,user,row,true);
+      statements.push(...score.statements);
+      changes.push({id:row.id,memberId:member,before:null,after:snapshot(values,'valid',1),scoreId:score.scoreId,deltaTenths:score.deltaTenths});
     }
-    await db.batch(statements);
-    return json({saved:members.length},201);
+    return {statements,changes};
   }
   async function record(db,id){
     const r=await first(db,'SELECT r.*,m.semester_id,m.student_id FROM attendance_records r JOIN semester_students m ON m.id=r.semester_student_id WHERE r.id=?',[id]);
     if(!r)fail(404,'考勤记录不存在');return r;
   }
-  async function change(db,user,id,data){
-    user=await recordEditor(db,user,data,staff,fail);const old=await record(db,id),sem=await current(db,old.semester_id);writeSemester(sem);
+  async function prepareChange(db,user,id,data,selected){
+    user=await recordEditor(db,user,data,staff,fail);
+    const old=await record(db,id);
+    if(selected&&old.semester_id!==selected.id)fail(404,'该考勤不属于所选学期');
+    const sem=selected||await current(db,old.semester_id);writeSemester(sem);
     if(!Number.isInteger(data.version)||old.version!==data.version)fail(409,'该考勤已被修改，请刷新后重试');
     if(!['update','void','restore'].includes(data.action))fail(400,'未知操作');
     if(data.action==='restore'){admin(user);if(old.status!=='void')fail(409,'考勤已经有效');}
     else if(old.status!=='valid')fail(409,'作废考勤请先由管理员恢复');
-    const values=data.action==='update'?fields(data):{kind:old.kind,occurredOn:old.occurred_on,periods:old.periods,reason:old.reason_text,deduction:old.deduction_tenths};
+    const previous={kind:old.kind,occurredOn:old.occurred_on,periods:old.periods,reason:old.reason_text,deduction:old.deduction_tenths};
+    const values=data.action==='update'?fields(data):previous;
     if(!isDateLabel(values.occurredOn)&&(values.occurredOn<sem.start_date||values.occurredOn>sem.end_date))fail(400,'考勤日期必须在所选学期范围内');
     const explanation=clean(data.explanation,'操作原因',500);
     if(data.action!=='void')await warn(db,[old.semester_student_id],values,data,id);
@@ -110,12 +118,20 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     const statements=[...attribution,stmt(db,`UPDATE attendance_records SET kind=?,occurred_on=?,periods=?,reason_text=?,status=?,version=?,
       updated_by=?,updated_at=?,voided_at=?,operation_reason=?,duplicate_confirmed=?,deduction_tenths=?,original_text=? WHERE id=?`,[
       values.kind,values.occurredOn,values.periods,values.reason,status,old.version+1,user.id,t,data.action==='void'?t:null,operation,confirmed,values.deduction,original,id])];
-    statements.push(...await syncScore(db,user,{...old,original_text:original,kind:values.kind,occurred_on:values.occurredOn,periods:values.periods,status,updated_at:t,operation_reason:operation,duplicate_confirmed:confirmed,deduction_tenths:values.deduction}));
-    const result=(await db.batch(statements))[attribution.length];
-    if(!result.meta.changes)fail(409,'该考勤已被修改，请刷新后重试');return json({saved:true});
+    const score=await syncScore(db,user,{...old,original_text:original,kind:values.kind,occurred_on:values.occurredOn,periods:values.periods,status,updated_at:t,operation_reason:operation,duplicate_confirmed:confirmed,deduction_tenths:values.deduction});
+    statements.push(...score.statements);
+    const changes=[{id,memberId:old.semester_student_id,before:snapshot(previous,old.status,old.version),
+      after:snapshot(values,status,old.version+1),scoreId:score.scoreId,deltaTenths:score.deltaTenths}];
+    return {statements,changes,updateIndex:attribution.length};
   }
-  return async({request,db,user,path,url})=>{
-    if(path==='/api/attendance')return request.method==='GET'?list(db,user,url.searchParams):add(db,user,await body(request));
+  async function route({request,db,user,path,url}){
+    if(path==='/api/attendance'){
+      if(request.method==='GET')return json(await list(db,user,url.searchParams));
+      const plan=await prepareAdd(db,user,await body(request));
+      if(plan.alreadySaved)return json({saved:plan.alreadySaved,alreadySaved:true});
+      await db.batch(plan.statements);
+      return json({saved:plan.changes.length},201);
+    }
     const match=/^\/api\/attendance\/([^/]+)(\/history)?$/.exec(path);
     if(!match)fail(404,'接口不存在');
     if(match[2]&&request.method==='GET'){
@@ -123,7 +139,13 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
       const rows=await all(db,"SELECT action,before_data,after_data,operator_name_snapshot,operation_reason,operated_at FROM effective_audit_logs WHERE entity_type='attendance' AND entity_id=? ORDER BY CAST(json_extract(after_data,'$.version') AS INTEGER),operated_at,id",[r.id]);
       return json({rows});
     }
-    if(!match[2]&&request.method==='POST')return change(db,user,match[1],await body(request));
+    if(!match[2]&&request.method==='POST'){
+      const plan=await prepareChange(db,user,match[1],await body(request));
+      const result=(await db.batch(plan.statements))[plan.updateIndex];
+      if(!result.meta.changes)fail(409,'该考勤已被修改，请刷新后重试');
+      return json({saved:true});
+    }
     fail(405,'不支持此请求方式');
-  };
+  }
+  return {route,list,prepareAdd,prepareChange};
 }
