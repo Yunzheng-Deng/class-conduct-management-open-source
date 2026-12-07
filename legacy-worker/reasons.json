@@ -1,0 +1,11 @@
+[
+  { "code": "duty_done", "name": "值日按时完成", "points": 0.5, "enabled": true },
+  { "code": "extra_work", "name": "承担本职之外的班委工作", "points": 1, "enabled": true },
+  { "code": "class_activity", "name": "组织班级活动", "points": 2, "enabled": true },
+  { "code": "school_award", "name": "校级比赛获奖", "points": 2, "enabled": true },
+  { "code": "province_award", "name": "省级比赛获奖", "points": 3, "enabled": true },
+  { "code": "late", "name": "迟到", "points": -2, "enabled": true },
+  { "code": "absent", "name": "旷课", "points": -4, "enabled": true },
+  { "code": "activity_absent", "name": "无故不参加集体活动", "points": -2, "enabled": true },
+  { "code": "duty_missed", "name": "值日未做", "points": -1, "enabled": true }
+]

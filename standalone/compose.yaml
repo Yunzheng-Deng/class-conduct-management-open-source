@@ -1,0 +1,14 @@
+services:
+  conduct:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      DATABASE_PATH: /app/data/class-10001.sqlite
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - conduct-data:/app/data
+volumes:
+  conduct-data:

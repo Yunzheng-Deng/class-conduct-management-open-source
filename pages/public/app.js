@@ -1,0 +1,660 @@
+import {createAdvisorCadrePage} from './advisor-cadres.js';
+import {enablePullRefresh} from './pull-refresh.js';
+import {openDocumentImport} from './document-import.js';
+import {newSubmissionId} from './submission-id.js';
+import {createNoticePage} from './notice-page.js';
+import {createPersonalPage} from './personal.js';
+import {recordDateFields,bindRecordDate} from './record-date.js';
+import {OFFICES,roleTitle,canManageCadres} from './roles.js';
+import {createAttendancePage} from './attendance.js';
+import {createTemplateExport} from './template-export.js';
+import {lastStudentNo,rememberStudentNo,rememberLogin,loadRememberedLogin,forgetPassword,updateRememberedLogin} from './login-memory.js';
+import { download, xlsx, pdf } from './export.js';
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const actionName = {create:'新增',update:'修改',void:'作废',restore:'恢复',import:'导入',role:'权限调整',status:'启停账号',reset:'重置密码',name:'姓名更正',publish:'发布标准',publish_notice:'发布操行分公示',archive:'归档',setup:'初始化',backup:'完整备份',export:'导出',password_change:'本人改密'};
+const points = n => (Number(n) / 10).toFixed(1);
+const signed = n => (Number(n) > 0 ? '+' : '') + points(n);
+const dateTime = value => value ? new Date(value).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '—';
+const today = () => new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+const stamp = () => today()+'-'+Date.now();
+const state = { user:null,semesters:[],semester:'',reasons:[],members:[],users:[],view:'overview',page:1,filters:{},logsPage:1,logFilters:{},requestId:newSubmissionId() };
+const advisorClassKey='conduct.advisorClass';
+function rememberAdvisorClass(number){
+  try{
+    if(number)sessionStorage.setItem(advisorClassKey,number);
+    else sessionStorage.removeItem(advisorClassKey);
+  }catch{/* The class picker still works if browser storage is unavailable. */}
+}
+function rememberedAdvisorClass(){
+  try{return sessionStorage.getItem(advisorClassKey)||'';}
+  catch{return '';}
+}
+let toastTimer, renderSequence=0, shellMediaController;
+function toast(message){const box=$('#toast');box.textContent=message;box.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.style.display='none',5000);}
+function notice(message,type=''){return `<div class="notice ${type}">${esc(message)}</div>`;}
+function openDialog(html){$('#dialog-body').innerHTML=html;$('#dialog').showModal();}
+function closeDialog(){$('#dialog').close();}
+$('.dialog-close').onclick=closeDialog;
+$('#dialog').addEventListener('click',e=>{if(e.target===$('#dialog'))closeDialog();});
+const readCache=new Map();
+const cacheableReads=new Set(['/summary','/records','/attendance','/conduct-notice','/users','/cadres','/logs']);
+let cacheOwner;
+function loadMembers(){return api('/summary?semester='+encodeURIComponent(state.semester)).then(data=>data.rows);}
+function api(path,data,method=data===undefined?'GET':'POST'){
+  if(cacheOwner!==state.user){readCache.clear();cacheOwner=state.user;}
+  if(method!=='GET'||!state.user||!cacheableReads.has(path.split('?')[0]))return requestApi(path,data,method);
+  const cached=readCache.get(path);
+  if(cached&&Date.now()<cached.until)return cached.promise;
+  if(readCache.size>=32)readCache.delete(readCache.keys().next().value);
+  const entry={until:Infinity};
+  entry.promise=requestApi(path,data,method).then(result=>{
+    entry.until=Date.now()+15000;
+    return result;
+  }).catch(error=>{
+    if(readCache.get(path)===entry)readCache.delete(path);
+    throw error;
+  });
+  readCache.set(path,entry);
+  return entry.promise;
+}
+async function requestApi(path,data,method){
+  let response,result,timer;
+  const controller=method==='GET'?new AbortController():null;
+  const read=async()=>{
+    const target=new URL('/api'+path,location.origin);
+    if(state.user?.role==='advisor')target.searchParams.set('class',state.user.classNumber);
+    response=await fetch(target,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Conduct-Request':'1'},...(controller?{signal:controller.signal}:{}),...(data===undefined?{}:{body:JSON.stringify(data)})});
+    try{return await response.json();}
+    catch{throw Error('服务器返回的数据无法读取，请重试。');}
+  };
+  try{
+    result=controller?await Promise.race([read(),new Promise((_,reject)=>{
+      timer=setTimeout(()=>{
+        reject(Error('读取数据超时，请重试。'));
+        controller.abort();
+      },12000);
+    })]):await read();
+  }catch(error){
+    if(controller?.signal.aborted||response)throw error;
+    throw Error('无法连接系统，请检查网络后重试。');
+  }finally{clearTimeout(timer);}
+  $('#offline').hidden=true;
+  if(!response.ok){const e=Object.assign(Error(result.error||'操作失败'),result,{status:response.status});
+    if(response.status===401&&!['/login','/setup'].includes(path)){state.user=null;readCache.clear();closeDialog();renderLogin();}
+    throw e;
+  }
+  if(method!=='GET')readCache.clear();
+  return result;
+}
+async function busy(button,task){const label=button?.textContent;if(button){button.disabled=true;button.textContent='处理中…';}try{return await task();}catch(e){toast(e.message);return null;}finally{if(button?.isConnected){button.disabled=false;button.textContent=label;}}}
+function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.4.1</strong></span></div></footer></div>';}
+const icon=(paths,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`;
+function renderLogin(){
+  rememberAdvisorClass('');
+  shellMediaController?.abort();
+  $('#offline').hidden=true;
+  const eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
+  const eyeOff=icon('<path d="m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.7M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a11 11 0 0 0 5.1-1.3M10 10a2.8 2.8 0 0 0 4 4"/>');
+  const remembered=lastStudentNo();
+  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系管理员</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.4.1</strong></span></div></footer></div>`;
+  const form=$('#login-form'),number=$('#login-no'),password=$('#login-password'),toggle=$('#toggle-login-password'),button=$('#login-submit');
+  let autoFilled=false,autoFilledNo='',inputTouched=false;
+  loadRememberedLogin().then(saved=>{
+    if(!saved||!form.isConnected||inputTouched||password.value||form.getAttribute('aria-busy')==='true')return;
+    if(number.value&&number.value.trim()!==saved.studentNo)return;
+    number.value=saved.studentNo;password.value=saved.password;$('#remember-login-password').checked=true;autoFilled=true;autoFilledNo=saved.studentNo;
+  });
+  $('#remember-login-password').onchange=e=>{inputTouched=true;if(!e.target.checked)forgetPassword().catch(()=>{});};
+  toggle.onclick=()=>{const visible=password.type==='password';password.type=visible?'text':'password';toggle.setAttribute('aria-label',visible?'隐藏密码':'显示密码');toggle.setAttribute('aria-pressed',String(visible));toggle.innerHTML=visible?eyeOff:eye;};
+  function error(message,field){$('#login-error-text').textContent=message;$('#login-error').hidden=false;if(field){field.setAttribute('aria-invalid','true');field.focus();}}
+  number.oninput=()=>{inputTouched=true;number.removeAttribute('aria-invalid');if(autoFilled&&number.value.trim()!==autoFilledNo){password.value='';$('#remember-login-password').checked=false;autoFilled=false;}};
+  password.oninput=()=>{inputTouched=true;autoFilled=false;password.removeAttribute('aria-invalid');};
+  form.onsubmit=async event=>{
+    event.preventDefault();if(button.disabled)return;
+    $('#login-error').hidden=true;number.removeAttribute('aria-invalid');password.removeAttribute('aria-invalid');
+    const studentNo=number.value.trim();
+    if(!studentNo){error('请先填写学号或手机号。',number);return;}
+    if(!password.value){error('请先填写密码。',password);return;}
+    const controls=[number,password,toggle,$('#remember-login-password'),button];controls.forEach(control=>control.disabled=true);form.setAttribute('aria-busy','true');
+    button.innerHTML='<span class="login-spinner" aria-hidden="true"></span><span>正在登录…</span>';
+    try{
+      let response;try{response=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Conduct-Request':'1'},body:JSON.stringify({studentNo,password:password.value})});}catch{throw Error('暂时连接不到本地服务，请确认启动窗口仍在运行后重试。');}
+      let data;try{data=await response.json();}catch{throw Error('服务暂时无法响应，请稍后重试。');}
+      if(!response.ok){if(response.status===401){number.setAttribute('aria-invalid','true');password.setAttribute('aria-invalid','true');if(autoFilled){await forgetPassword().catch(()=>{});$('#remember-login-password').checked=false;autoFilled=false;}}throw Error(data.error||'登录未成功，请检查学号和密码。');}
+      let memorySaved=true;
+      try{await rememberLogin(studentNo,password.value,$('#remember-login-password').checked);}catch{memorySaved=false;}
+      state.user=data.user;await enter();
+      if(!memorySaved)toast('已登录，但浏览器未能保存密码，下次请手动输入。');
+    }catch(e){
+      if(form.isConnected)error(e.message);
+      else{state.user=null;renderLogin();$('#login-error-text').textContent=e.message;$('#login-error').hidden=false;}
+    }finally{
+      if(form.isConnected){controls.forEach(control=>control.disabled=false);form.removeAttribute('aria-busy');button.innerHTML=`<span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}`;}
+    }
+  };
+}
+
+function renderSetup(){authLayout(`<h2>首次启用系统</h2>${notice('只创建班长本人账号。其余同学登录后再批量导入；旧Excel不迁入。')}<form id="setup-form"><label>初始化密钥</label><input name="setupKey" type="password" required autocomplete="off" placeholder="部署时配置的SETUP_KEY"><label>你的固定学号</label><input name="studentNo" required maxlength="30" autocomplete="off"><label>你的姓名</label><input name="name" required maxlength="30" autocomplete="off"><button type="submit" class="primary">创建管理员与本学期</button></form>`);
+  $('#setup-form').onsubmit=e=>{e.preventDefault();busy($('button',e.target),async()=>{const r=await api('/setup',Object.fromEntries(new FormData(e.target)));authLayout(`<h2>管理员已创建</h2>${notice('初始密码只显示这一次，请先保存。登录后必须修改密码。','warn')}<div class="credentials">学号：${esc(r.studentNo)}<br>初始密码：${esc(r.password)}</div><button id="save-admin" class="primary" style="margin-top:20px">保存初始凭证</button><button id="to-login" style="margin-top:12px">进入登录</button>`);$('#save-admin').onclick=()=>download(new Blob([`软件技术10001班管理员初始凭证\n学号：${r.studentNo}\n初始密码：${r.password}\n请登录后立即改密，不要公开传播。`],{type:'text/plain;charset=utf-8'}),'管理员初始凭证.txt');$('#to-login').onclick=renderLogin;});};
+}
+async function enter(bootstrap){
+  rememberStudentNo(state.user.studentNo);
+  if(state.user.mustChangePassword){authLayout(`<h2>先修改初始密码</h2>${notice('新密码至少10位，须同时包含字母和数字。保存后直接进入系统。')}<div id="password-root"></div>`);passwordForm($('#password-root'));return;}
+  if(!bootstrap)bootstrap=await api('/bootstrap?'+new URLSearchParams({semester:state.semester}));
+  if(!bootstrap.user){state.user=null;renderLogin();return;}
+  state.user=bootstrap.user;
+  rememberAdvisorClass(state.user.role==='advisor'?state.user.classNumber:'');
+  state.semesters=bootstrap.semesters;
+  if(!state.semesters.some(s=>s.id===state.semester))state.semester=state.semesters.find(s=>s.status==='current')?.id||state.semesters[0]?.id;
+  if(bootstrap?.initial?.semester.id===state.semester){
+    cacheOwner=state.user;
+    readCache.clear();
+    readCache.set('/summary?semester='+encodeURIComponent(state.semester),{until:Date.now()+15000,promise:Promise.resolve(bootstrap.initial)});
+  }
+  state.detailTab=null;state.view=canBrowseClass()?'overview':'mine';await renderShell();
+}
+const selectedSemester=()=>state.semesters.find(s=>s.id===state.semester);
+const isStaff=()=>['admin','cadre'].includes(state.user?.role);
+const isAdmin=()=>state.user?.role==='admin';
+const canEditRecords=()=>isStaff()||state.user?.role==='advisor';
+const canBrowseClass=()=>isStaff()||state.user?.role==='advisor';
+const exportTemplateReport=createTemplateExport({state,download,toast,busy,api});
+function importDocuments(onSaved){
+  const semester=selectedSemester(),user=state.user;
+  if(!isStaff()||semester?.status!=='current')return;
+  openDocumentImport({members:state.members,semester,api,openDialog,esc,
+    active:()=>state.user===user&&isStaff()&&state.semester===semester.id,onSaved});
+}
+const attendancePageOptions={state,api,$,$$,esc,heading,notice,selectedSemester,isStaff,isAdmin,canEditRecords,openDialog,closeDialog,busy,toast,today,dateTime,download,xlsx,pdf,stamp,exportTemplateReport,importDocuments};
+const renderAttendance=createAttendancePage(attendancePageOptions);
+const renderAttendanceDetails=createAttendancePage({
+  ...attendancePageOptions,
+  detail: {
+    active:()=>state.view==='overview'&&state.detailTab==='attendance',
+    header:()=>detailsHeader('attendance'),
+    bind:bindDetailsTabs,
+    onFilter:({student,from,to,status})=>{
+      state.filters={...state.filters,student,from,to,status};
+    }
+  }
+});
+const renderAdvisorCadres=createAdvisorCadrePage({state,api,$,$$,esc,heading,openDialog,closeDialog,busy,toast,dateTime});
+const renderMine=createPersonalPage({state,api,$,$$,esc,heading,points,signed,archivedNotice});
+const renderNotice=createNoticePage({state,api,$,esc,heading,notice,busy,toast,dateTime,isAdmin});
+function navItems(){
+  if(state.user?.role==='advisor')return [['overview','班级汇总'],['notice','操行分公示'],['attendance','考勤登记'],['entry','操行分登记'],['cadres','班干管理'],['exports','导出与备份']];
+  if(!isStaff())return [['mine','我的'],['notice','操行分公示']];
+  return [['mine','我的'],['notice','操行分公示'],['overview','班级汇总'],['attendance','考勤登记'],['entry','操行分登记'],...(isAdmin()?[['logs','修订日志'],['users','名单与账号']]:[]),...(canManageCadres(state.user)?[['cadres','班委管理']]:[]),...(isAdmin()?[['semesters','学期管理'],['exports','导出与备份']]:[])];
+}
+const navPaths={notice:'<path d="M4 5h16v14H4zM8 9h8M8 13h8M8 16h4"/>',mine:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',overview:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',entry:'<path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="4"/>',records:'<path d="M8 3H5v18h14V3h-3M9 3h6v4H9zM8 12h8M8 16h5"/>',logs:'<path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2"/>',users:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 15a5 5 0 0 1 3 5"/>',cadres:'<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6"/>',standards:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',semesters:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M8 15h2M14 15h2"/>',exports:'<path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/>'};
+navPaths.attendance='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18m-11 5 2 2 5-5"/>';
+async function logoutAccount(button){await busy(button,async()=>{await api('/logout',{});state.user=null;renderLogin();});}
+async function renderShell(){
+  shellMediaController?.abort();shellMediaController=new AbortController();
+  const menu=navItems(),sem=selectedSemester();
+  const classSelector=state.user.role==='advisor'?'<div class="class-context"><label for="class-picker">查看班级</label><select id="class-picker">'+state.user.classes.map(number=>'<option value="'+esc(number)+'" '+(number===state.user.classNumber?'selected':'')+'>软件技术'+esc(number)+'班</option>').join('')+'</select></div>':'';
+  const navGroup=(title,items)=>items.length?'<div class="nav-group"><p class="nav-group-title">'+title+'</p>'+items.map(([id,label])=>'<button data-nav="'+id+'" class="'+(state.view===id?'active':'')+'" '+(state.view===id?'aria-current="page"':'')+'>'+icon(navPaths[id])+'<span>'+label+'</span></button>').join('')+'</div>':'';
+  $('#app').innerHTML='<div class="shell'+(state.user.role==='student'?' student-shell':state.user.role==='advisor'?' advisor-shell':'')+'"><button class="nav-backdrop" type="button" aria-label="收起导航" hidden></button><aside class="sidebar" id="main-sidebar" aria-label="主导航"><a class="brand" href="#" aria-label="返回首页"><span><strong>软件技术 '+esc(state.user.classNumber||'10001')+' 班</strong><small>班级考勤操行分管理系统</small></span></a><nav class="nav">'+navGroup('我的账号',menu.filter(([id])=>['mine','notice'].includes(id)))+navGroup('日常工作',menu.filter(([id])=>['overview','entry','attendance'].includes(id)))+navGroup('班级管理',menu.filter(([id])=>['logs','users','cadres','standards','semesters','exports'].includes(id)))+'</nav><div class="side-note"><span>仅供班级内部使用</span><span>开源版</span><small>版本号 V1.4.1</small></div></aside><section class="workspace"><header class="topbar"><div class="topbar-context"><button id="nav-toggle" type="button" aria-label="展开导航" aria-controls="main-sidebar" aria-expanded="false">'+icon('<path d="M4 6h16M4 12h16M4 18h16"/>')+'</button>'+classSelector+'<div class="semester-context"><label for="semester-picker">查看学期 <span id="semester-status">'+(sem.status==='archived'?'已归档':'当前学期')+'</span></label><select id="semester-picker">'+state.semesters.map(s=>'<option value="'+esc(s.id)+'" '+(state.semester===s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></div></div>'+'<div class="topbar-account"><button id="topbar-settings" class="identity" type="button" title="个人设置" aria-label="'+esc(state.user.name)+'，打开个人设置" '+(state.view==='settings'?'aria-current="page"':'')+'><span class="user-avatar" aria-hidden="true">'+esc(state.user.name.slice(-1))+'</span><span class="identity-text"><strong>'+esc(state.user.name)+'</strong><small class="identity-role role-'+esc(state.user.role)+'">'+esc(roleTitle(state.user))+'</small></span></button></div></header><main class="content" id="content" tabindex="-1"></main></section></div>';
+  const go=view=>{readCache.clear();state.detailTab=null;state.view=view;state.page=1;state.filters={};state.logsPage=1;state.logFilters={};renderShell().catch(e=>toast(e.message));};
+  $$('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));$('.sidebar .brand').onclick=e=>{e.preventDefault();go(canBrowseClass()?'overview':'mine');};
+  $('#topbar-settings').onclick=()=>go('settings');
+  const toggle=$('#nav-toggle'),backdrop=$('.nav-backdrop'),mobile=matchMedia('(max-width: 767.98px)');
+  const setMenu=open=>{$('.shell').classList.toggle('nav-open',open);toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'收起导航':'展开导航');backdrop.hidden=!open;$('#main-sidebar').inert=mobile.matches&&canBrowseClass()&&!open;};
+  setMenu(false);mobile.addEventListener('change',()=>setMenu(false),{signal:shellMediaController.signal});
+  toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';setMenu(open);if(open)$('[data-nav]').focus();};backdrop.onclick=()=>{setMenu(false);toggle.focus();};
+  $('.shell').onkeydown=e=>{if(e.key==='Escape'){const wasOpen=toggle.getAttribute('aria-expanded')==='true';setMenu(false);if(wasOpen)toggle.focus();}};
+  $('#semester-picker').onchange=async e=>{readCache.clear();state.semester=e.target.value;state.detailTab=null;state.page=1;state.filters={};state.logsPage=1;$('#semester-status').textContent=selectedSemester().status==='archived'?'已归档':'当前学期';try{await renderContent();}catch(error){toast(error.message);}};
+  const classPicker=$('#class-picker');
+  if(classPicker)classPicker.onchange=()=>switchAdvisorClass(classPicker.value);
+  await renderContent();
+}
+async function switchAdvisorClass(number){
+  const previous=state.user,semester=state.semester;
+  if(previous.role!=='advisor'||number===previous.classNumber)return;
+  ++renderSequence;
+  readCache.clear();
+  state.user={...previous,classNumber:number};
+  state.semester='';state.members=[];state.users=[];
+  state.filters={};state.page=1;state.detailTab=null;state.summarySearch='';
+  $('#content').innerHTML='<div class="loading">正在切换班级…</div>';
+  $('#class-picker').disabled=true;
+  try{
+    const data=await api('/bootstrap');
+    if(!data.user){state.user=null;renderLogin();return;}
+    await enter(data);
+  }catch(error){
+    if(state.user?.id!==previous.id)return;
+    state.user=previous;state.semester=semester;
+    readCache.clear();
+    await renderShell();
+    toast(error.message);
+  }
+}
+function heading(title,description,action=''){return `<div class="page-head"><div><h1>${title}</h1>${description?`<p class="muted">${description}</p>`:''}</div>${action}</div>`;}
+function archivedNotice(){return selectedSemester()?.status==='archived'?notice('这是已归档学期，只能查询和导出，不能修改、作废或恢复。','warn'):'';}
+async function renderContent(){const seq=++renderSequence,root=$('#content');root.innerHTML='<div class="loading">正在读取数据…</div>';try{
+  if(state.view==='attendance')return await renderAttendance(undefined,loadMembers());
+  if(state.view==='overview'&&state.detailTab)return await renderDetails(loadMembers());
+  if(['overview','entry','exports'].includes(state.view)){
+    const rows=await loadMembers();if(seq!==renderSequence)return;state.members=rows;
+  }
+  if(seq!==renderSequence)return;
+  await ({mine:renderMine,notice:()=>renderNotice(true),overview:renderOverview,entry:renderEntry,logs:renderLogs,users:renderUsers,cadres:renderCadres,semesters:renderSemesters,exports:renderExports,settings:renderSettings}[state.view]||renderOverview)();
+}catch(e){
+  if(seq!==renderSequence||!root.isConnected)return;
+  root.innerHTML=notice(e.message,'error')+'<button type="button" class="primary" id="retry-content">重新读取</button>';
+  $('#retry-content',root).onclick=()=>renderContent();
+}}
+function renderOverview(){const rows=state.members,own=state.user.role==='student',sum=(key)=>rows.reduce((a,r)=>a+Number(r[key]),0);
+  $('#content').innerHTML=heading(own?'我的操行分':'班级汇总',own?'查看本人的本学期得分与明细。':'基础分 290.0 分')+archivedNotice()+
+    (!own&&state.user.classNumber!=='10002'&&rows.length!==47?notice(`当前学期名单${rows.length}人，应为47人。请管理员核对并补全名单。`,'warn'):'')+
+    `<div class="metrics summary-metrics"><div class="metric"><span>${own?'本学期最终得分':'人数'}</span><strong>${own?points(rows[0]?.total||2900):rows.length}</strong>${own?'<small>基础分 290.0</small>':''}</div><div class="metric"><span>累计加分${own?'':' · 全班'}</span><strong class="positive">+${points(sum('plus'))}</strong>${own?'<small>仅统计有效记录</small>':''}</div><div class="metric"><span>累计扣分${own?'':' · 全班'}</span><strong class="negative">-${points(sum('minus'))}</strong>${own?'<small>作废记录不计入</small>':''}</div><div class="metric"><span>请假次数${own?'':' · 全班'}</span><strong>${sum('leave_count')}<small>次</small></strong></div></div>`+
+    `<div class="card"><div class="table-title"><h2>${own?'本学期概览':'学生分数'}</h2><span class="muted">${esc(selectedSemester().name)}</span></div>${!own?'<input id="summary-search" placeholder="按学号或姓名查找" aria-label="查找学生" style="max-width:330px;margin-bottom:15px">':''}<div class="table-wrap"><table class="summary-table"><thead><tr><th>学号</th><th>姓名</th><th>请假次数</th><th>累计加分</th><th>累计扣分</th><th>最终得分</th><th></th></tr></thead><tbody id="summary-body"></tbody></table></div></div>`;
+  function showRows(search=''){$('#summary-body').innerHTML=rows.filter(r=>(r.student_no+' '+r.name).includes(search)).map(r=>`<tr><td>${esc(r.student_no)}</td><td><strong>${esc(r.name)}</strong></td><td>${r.leave_count??0}</td><td class="positive">+${points(r.plus)}</td><td class="negative">-${points(r.minus)}</td><td><strong>${points(r.total)}</strong></td><td><button data-detail="${esc(r.student_id)}">看明细</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">暂无匹配学生</td></tr>';$$('[data-detail]').forEach(b=>b.onclick=()=>{state.detailTab='scores';state.filters={student:b.dataset.detail};state.page=1;renderShell().catch(e=>toast(e.message));});}showRows(state.summarySearch||'');
+  const search=$('#summary-search');
+  if(search){
+    search.value=state.summarySearch||'';
+    search.oninput=e=>{state.summarySearch=e.target.value.trim();showRows(state.summarySearch);};
+  }
+}
+async function withDuplicate(task){try{return await task(false);}catch(e){if(e.code!=='DUPLICATE')throw e;const detail=(e.duplicates||[]).slice(0,8).map(r=>`${r.name} · ${r.occurred_on} · ${signed(r.score_tenths)}\n${r.source_note}`).join('\n\n');if(!confirm(`${e.message}\n\n${detail}\n\n点击“确定”将继续写入，并保留重复确认记录。`))return null;return task(true);}}
+function manualScoreFields(prefix,row={}){return '<label for="'+prefix+'-reason">事由</label><input id="'+prefix+'-reason" name="reason" required maxlength="80" placeholder="直接填写本次加分或扣分的事由" value="'+esc(row.reason_name||'')+'"><div class="form-row"><div><label for="'+prefix+'-direction">加分／扣分</label><select id="'+prefix+'-direction" name="direction"><option value="plus" '+(row.score_tenths<0?'':'selected')+'>加分</option><option value="minus" '+(row.score_tenths<0?'selected':'')+'>扣分</option></select></div><div><label for="'+prefix+'-amount">分值（每人）</label><input id="'+prefix+'-amount" name="amount" type="number" min="0.1" max="10000" step="0.1" required inputmode="decimal" placeholder="填写分值，最多1位小数" value="'+(row.score_tenths?Math.abs(row.score_tenths)/10:'')+'"></div></div><div class="points-preview"><span class="muted">本次记分 · 每人</span><strong id="'+prefix+'-points">—</strong></div>';}
+function readManualScore(form){const data=Object.fromEntries(new FormData(form)),amount=Number(data.amount);if(!Number.isFinite(amount)||amount<=0)throw Error('请填写大于0的分值');return {reason:data.reason,points:(data.direction==='minus'?-1:1)*amount};}
+function bindManualScore(form,prefix){bindRecordDate(form);const show=()=>{const amount=Number($('#'+prefix+'-amount',form).value),negative=$('#'+prefix+'-direction',form).value==='minus';const preview=$('#'+prefix+'-points',form);preview.textContent=amount>0?(negative?'-':'+')+amount+' 分':'—';preview.className=negative?'negative':'positive';};form.addEventListener('input',show);form.addEventListener('change',show);show();}
+function entryRecordsHtml(){
+  const exports=isAdmin()?'<div class="export-choice"><button type="button" id="entry-export-xlsx">导出 Excel</button><button type="button" id="entry-export-pdf">导出 PDF</button></div>':'';
+  return '<section class="card attendance-list" id="entry-records" aria-labelledby="entry-records-title">'+
+    '<div class="table-title"><h2 id="entry-records-title">操行分记录</h2>'+exports+'</div>'+
+    (exports?'<p class="muted">导出包含本学期全班有效考勤及操行分，不受本页筛选影响。</p>':'')+
+    filterHtml({})+'<div class="attendance-records" aria-live="polite"><div class="loading">正在读取操行分记录…</div></div><div class="pagination"></div></section>';
+}
+function entryRecordCard(row){
+  return `
+    <article class="attendance-record">
+      <div class="attendance-record-main">
+        <div class="attendance-student"><strong>${esc(row.name)}</strong><small>${esc(row.student_no)}</small></div>
+        <div class="attendance-record-detail">
+          <div class="attendance-tags">
+            <strong class="record-value ${row.score_tenths>0?'positive':'negative'}">${signed(row.score_tenths)} 分</strong>
+            <span class="muted">${esc(row.occurred_on)}</span>
+          </div>
+          <p class="attendance-reason-text record-value">${esc(row.reason_name)}</p>
+          <p class="muted">最近操作：${esc(row.operator_name)} · ${esc(dateTime(row.updated_at))}</p>
+        </div>
+        ${rowActions(row)}
+      </div>
+    </article>`;
+}
+function mountEntryRecords(semester){
+  const panel=$('#entry-records');
+  const list=$('.attendance-records',panel);
+  const pager=$('.pagination',panel);
+  const filter=$('#filter-form',panel);
+  let filters={},page=1,sequence=0;
+  const active=()=>panel.isConnected&&state.view==='entry'&&state.semester===semester.id;
+
+  async function refresh(){
+    if(!active())return;
+    const request=++sequence;
+    try{
+      const data=await api('/records?'+params({...filters,status:'valid'},page));
+      if(!active()||request!==sequence)return;
+      if(page>1&&!data.rows.length){
+        page=Math.max(1,Math.ceil(data.count/100));
+        return refresh();
+      }
+      list.innerHTML=data.rows.length?data.rows.map(entryRecordCard).join(''):
+        '<div class="empty"><strong>暂无操行分记录</strong><p>当前学期或筛选条件下没有记录。</p></div>';
+      pager.innerHTML=`<span>共 ${data.count} 条 · 第 ${data.page} 页</span><button type="button" id="entry-previous" ${page<=1?'disabled':''}>上一页</button><button type="button" id="entry-next" ${page*100>=data.count?'disabled':''}>下一页</button>`;
+      $('#entry-previous',pager).onclick=()=>{page=data.page-1;refresh();};
+      $('#entry-next',pager).onclick=()=>{page=data.page+1;refresh();};
+      $$('[data-record]',list).forEach(button=>{
+        button.onclick=()=>recordDialog(data.rows.find(row=>row.id===button.dataset.record),button.dataset.op,refresh);
+      });
+    }catch(error){
+      if(!active()||request!==sequence)return;
+      list.innerHTML=notice(error.message,'error')+'<button type="button" id="retry-entry-records">重新读取</button>';
+      pager.replaceChildren();
+      $('#retry-entry-records',list).onclick=refresh;
+    }
+  }
+  function showLatest(){
+    if(!active())return;
+    filter.reset();
+    filters={};
+    page=1;
+    return refresh();
+  }
+
+  filter.onsubmit=event=>{
+    event.preventDefault();
+    const next=Object.fromEntries(new FormData(filter));
+    if(next.from&&next.to&&next.from>next.to){toast('开始日期不能晚于结束日期');return;}
+    filters=next;
+    page=1;
+    refresh();
+  };
+  $('#clear-filter',filter).onclick=showLatest;
+  for(const format of ['xlsx','pdf']){
+    const button=$('#entry-export-'+format,panel);
+    if(button)button.onclick=()=>exportTemplateReport(format,button);
+  }
+  refresh();
+  return showLatest;
+}
+function renderEntry(){
+  const rows=state.members,sem=selectedSemester();
+  if(!canEditRecords())return;
+  if(sem.status!=='current'){
+    $('#content').innerHTML=heading('操行分登记','')+archivedNotice()+entryRecordsHtml();
+    mountEntryRecords(sem);
+    return;
+  }
+  $('#content').innerHTML=heading('操行分登记','事由和分值由填写人填写，可一次选择多名学生。',isStaff()?'<button type="button" id="import-documents">导入文档</button>':'')+'<form id="entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><input id="student-search" placeholder="搜索姓名或学号" aria-label="搜索学生"><div class="selection" style="margin-top:12px"><span id="selected-count">已选0人</span><div><button type="button" id="select-visible">选择搜索结果</button> <button type="button" id="clear-selected">清空</button></div></div><div class="students">'+rows.map(r=>'<label class="student-check" data-search="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></section><section class="card"><h2>2. 填写事项</h2>'+manualScoreFields('entry')+recordDateFields('entry','',sem,esc,today())+'<p class="muted">同一人、同一天、同一事由已有记录时，会先提醒，由你核对后决定是否继续。</p><div class="form-footer"><button type="submit" class="primary">核对并提交</button></div></section></div></form>'+entryRecordsHtml();
+  const showLatest=mountEntryRecords(sem);
+  if($('#import-documents'))$('#import-documents').onclick=()=>importDocuments(showLatest);
+  const checked=()=>$$('input[name="members"]:checked'),selectionChanged=()=>{$('#selected-count').textContent='已选'+checked().length+'人';state.requestId=newSubmissionId();};
+  $('#student-search').oninput=e=>$$('.student-check').forEach(l=>l.hidden=!l.dataset.search.includes(e.target.value.trim()));
+  $('#select-visible').onclick=()=>{$$('.student-check:not([hidden]) input').forEach(i=>i.checked=true);selectionChanged();};$('#clear-selected').onclick=()=>{checked().forEach(i=>i.checked=false);selectionChanged();};$('#entry-form').oninput=selectionChanged;bindManualScore($('#entry-form'),'entry');
+  const entryForm=$('#entry-form'),entryUser=state.user;
+  const entryActive=()=>entryForm.isConnected&&state.user===entryUser&&state.semester===sem.id;
+  entryForm.onsubmit=e=>{e.preventDefault();busy($('button[type="submit"]',e.target),async()=>{
+    if(!entryActive())return;
+    const ids=checked().map(i=>i.value);if(!ids.length)throw Error('请至少选择一名学生');
+    const values=Object.fromEntries(new FormData(e.target)),score=readManualScore(e.target),names=rows.filter(s=>ids.includes(s.member_id)).map(s=>s.name);
+    if(!confirm('核对记录\n\n学生：'+names.join('、')+'（'+ids.length+'人）\n事由：'+score.reason+'\n每人分值：'+(score.points>0?'+':'')+score.points+'\n日期：'+values.date+'\n\n确认提交？'))return;
+    const submissionId=state.requestId;
+    const result=await withDuplicate(confirmed=>entryActive()?api('/records',{semesterId:sem.id,memberIds:ids,...score,date:values.date,submissionId,confirmDuplicate:confirmed}):null);
+    if(result&&entryActive()){toast('已保存'+result.saved+'条记录'+(result.alreadySaved?'，本次未重复入账':''));state.requestId=newSubmissionId();await showLatest();}
+  });};
+}
+function filterHtml(filters,forLogs=false){const students=state.members,users=state.users;return `<form id="filter-form" class="toolbar">${forLogs?`<div><label>操作人</label><select name="operator"><option value="">全部操作人</option>${users.map(u=>`<option value="${esc(u.id)}" ${filters.operator===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></div>`:''}<div><label>学生</label>${state.user.role==='student'?`<input value="${esc(state.user.name)}" disabled>`:`<select name="student"><option value="">全部学生</option>${students.map(r=>`<option value="${esc(r.student_id)}" ${filters.student===r.student_id?'selected':''}>${esc(r.name)} · ${esc(r.student_no)}</option>`).join('')}</select>`}</div>${!forLogs?`<div><label>事由</label><input name="reasonText" maxlength="80" value="${esc(filters.reasonText||'')}" placeholder="输入事由关键词"></div>`:''}<div><label>开始日期</label><input name="from" type="date" value="${esc(filters.from||'')}"></div><div><label>结束日期</label><input name="to" type="date" value="${esc(filters.to||'')}"></div><button class="primary" type="submit">查询</button><button type="button" id="clear-filter">清空</button></form>`;}
+function params(filters,page=1){return new URLSearchParams({semester:state.semester,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v)),page});}
+function bindFilter(isLogs=false){$('#filter-form').onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));if(values.from&&values.to&&values.from>values.to){toast('开始日期不能晚于结束日期');return;}if(isLogs){state.logFilters=values;state.logsPage=1;renderLogs().catch(e=>toast(e.message));}else{state.filters=values;state.page=1;renderRecords().catch(e=>toast(e.message));}};$('#clear-filter').onclick=()=>{if(isLogs){state.logFilters={};state.logsPage=1;renderLogs().catch(e=>toast(e.message));}else{state.filters={};state.page=1;renderRecords().catch(e=>toast(e.message));}};}
+function rowActions(r){if(!canEditRecords()||selectedSemester().status!=='current')return '';if(r.submission_id?.startsWith('attendance:'))return '<span class="badge">随考勤同步</span>';if(state.user.role==='advisor')return r.status==='valid'?`<div class="actions record-actions"><button data-record="${esc(r.id)}" data-op="update">修改</button></div>`:'';return `<div class="actions record-actions">${r.status==='valid'?`<button data-record="${esc(r.id)}" data-op="update">修改</button><button class="danger void-action" data-record="${esc(r.id)}" data-op="void">作废</button>`:isAdmin()?`<button data-record="${esc(r.id)}" data-op="restore">恢复</button>`:''}</div>`;}
+function detailsHeader(active){
+  const buttons=[['scores','操行分明细'],['attendance','考勤明细']];
+  return heading('班级汇总','','<button type="button" id="details-back">返回汇总名单</button>')+`<div class="export-choice detail-tabs" role="group" aria-label="明细类型">${buttons.map(([id,label])=>`<button type="button" data-detail-tab="${id}" class="${id===active?'primary':''}" aria-pressed="${id===active}">${label}</button>`).join('')}</div>`;
+}
+function bindDetailsTabs(){
+  $('#details-back').onclick=()=>{
+    state.detailTab=null;
+    state.filters={};
+    state.page=1;
+    renderContent();
+  };
+  $$('[data-detail-tab]').forEach(button=>button.onclick=()=>{
+    if(button.dataset.detailTab===state.detailTab)return;
+    state.detailTab=button.dataset.detailTab;
+    state.page=1;
+    renderContent();
+  });
+}
+function renderDetails(members){
+  if(state.detailTab==='attendance'){
+    const {student,from,to,status}=state.filters;
+    return renderAttendanceDetails({student,from,to,status},members);
+  }
+  state.detailTab='scores';
+  return renderRecords(members);
+}
+let recordsSequence=0;
+async function renderRecords(members){
+  const root=$('#content'),semester=state.semester,seq=++recordsSequence;
+  const [data,roster]=await Promise.all([api('/records?'+params({...state.filters,status:'valid'},state.page)),members]);
+  if(seq!==recordsSequence||!root.isConnected||state.view!=='overview'||state.detailTab!=='scores'||semester!==state.semester)return;
+  if(roster)state.members=roster;
+  if(state.page>1&&!data.rows.length){state.page=Math.max(1,Math.ceil(data.count/100));return renderRecords();}
+  $('#content').innerHTML=detailsHeader('scores')+archivedNotice()+`<div class="card">${filterHtml(state.filters)}${data.count?`<div class="table-wrap records-table"><table><thead><tr><th>学生</th><th>日期</th><th>事项</th><th>分值</th>${canEditRecords()?'<th>最近操作人</th><th>操作</th>':''}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${esc(r.name)}<br><small class="muted">${esc(r.student_no)}</small></td><td class="record-value">${esc(r.occurred_on)}</td><td class="record-value wrap">${esc(r.reason_name)}</td><td class="record-value ${r.score_tenths>0?'positive':'negative'}">${signed(r.score_tenths)}</td>${canEditRecords()?`<td>${esc(r.operator_name)}<br><small class="muted">${esc(dateTime(r.updated_at))}</small></td><td>${rowActions(r)}</td>`:''}</tr>`).join('')}</tbody></table></div><div class="mobile-records">${data.rows.map(r=>`<article class="record-card"><div class="record-card-head"><strong>${esc(r.name)}</strong><strong class="record-value ${r.score_tenths>0?'positive':'negative'}">${signed(r.score_tenths)}分</strong></div><p class="record-value">${esc(r.reason_name)} · ${esc(r.occurred_on)}</p>${canEditRecords()?`<div class="muted">${esc(r.operator_name)} · ${esc(dateTime(r.updated_at))}</div>${rowActions(r)}`:''}</article>`).join('')}</div>`:'<div class="empty">当前条件下没有记录</div>'}<div class="pagination"><span>共${data.count}条 · 第${data.page}页</span><button id="previous" ${state.page<=1?'disabled':''}>上一页</button><button id="next" ${state.page*100>=data.count?'disabled':''}>下一页</button></div></div>`;
+  bindDetailsTabs();bindFilter();$('#previous').onclick=()=>{state.page--;renderRecords().catch(e=>toast(e.message));};$('#next').onclick=()=>{state.page++;renderRecords().catch(e=>toast(e.message));};
+  $$('[data-record]').forEach(b=>b.onclick=()=>recordDialog(data.rows.find(r=>r.id===b.dataset.record),b.dataset.op));
+}
+function recordDialog(r,op,onSaved=renderContent){if(op==='void'&&!confirm('确定要作废这条操行分记录吗？'))return;const title={update:'修改记录',void:'作废记录',restore:'恢复记录'}[op];
+  openDialog('<h2>'+title+'</h2><p class="muted">'+esc(r.name)+' · '+esc(r.student_no)+'</p>'+notice(r.reason_name+' / '+r.occurred_on+' / '+signed(r.score_tenths)+'分')+'<form id="record-form">'+(op==='update'?manualScoreFields('edit-score',r)+recordDateFields('edit-score',r.occurred_on,selectedSemester(),esc,today()):'<p class="muted">'+(op==='void'?'作废后保留原记录和操作历史，不计入总分。':'恢复后重新计入总分，原始内容不变。')+'</p>')+'<label>操作原因（必填）</label><textarea name="explanation" required maxlength="500" placeholder="说明为什么需要这次操作"></textarea><div class="form-footer"><button type="submit" class="'+(op==='void'?'danger':'primary')+'">确认'+title.slice(0,2)+'</button></div></form>');
+  const form=$('#record-form');if(op==='update')bindManualScore(form,'edit-score');form.onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(form));busy($('button[type="submit"]',form),async()=>{const score=op==='update'?readManualScore(form):{};const result=await withDuplicate(confirmDuplicate=>api('/records/'+r.id,{...values,...score,action:op,version:r.version,confirmDuplicate}));if(result){closeDialog();toast('已保存，操作历史已记录');await onSaved();}});};
+}
+async function loadUsers(){state.users=(await api('/users')).rows;}
+function restoreFromLog(log){
+  const attendance=log.entity_type==='attendance';
+  const version=JSON.parse(log.after_data).version;
+  const title=attendance?'恢复考勤记录':'恢复操行分记录';
+  openDialog('<h2>'+title+'</h2><form id="restore-record-form"><label for="restore-reason">操作原因</label><textarea id="restore-reason" name="explanation" required maxlength="500"></textarea><div class="form-footer"><button type="submit" class="primary">确认恢复</button></div></form>');
+  const form=$('#restore-record-form');
+  form.onsubmit=event=>{
+    event.preventDefault();
+    busy($('button[type="submit"]',form),async()=>{
+      const route=(attendance?'/attendance/':'/records/')+encodeURIComponent(log.entity_id);
+      const explanation=new FormData(form).get('explanation');
+      const submit=confirmDuplicate=>api(route,{action:'restore',version,explanation,confirmDuplicate});
+      let result;
+      if(attendance){
+        try{result=await submit(false);}catch(error){
+          if(error.code!=='ATTENDANCE_DUPLICATE')throw error;
+          if(!confirm(error.message+'\n\n确认恢复？'))return;
+          result=await submit(true);
+        }
+      }else{
+        result=await withDuplicate(submit);
+      }
+      if(result){closeDialog();toast('记录已恢复');await renderLogs();}
+    });
+  };
+}
+let logsSequence=0;
+async function renderLogs(){
+  const root=$('#content'),semester=state.semester,seq=++logsSequence;
+  const [users,members,data]=await Promise.all([api('/users'),loadMembers(),api('/logs?'+params(state.logFilters,state.logsPage))]);
+  if(seq!==logsSequence||!root.isConnected||state.view!=='logs'||semester!==state.semester)return;
+  state.users=users.rows;state.members=members;
+  $('#content').innerHTML=heading('修订日志','仅管理员可查。每次修改、作废、恢复均保留原值、新值和原因。')+`<div class="card">${filterHtml(state.logFilters,true)}${data.rows.map(l=>`<article class="log"><div class="log-head"><strong>${esc(l.operator_name_snapshot)} · ${esc(actionName[l.action]||l.action)} <span class="badge">${esc(l.entity_type)}</span></strong><time>${esc(dateTime(l.operated_at))}</time></div><p class="muted break" style="margin-top:10px">${esc(l.operation_reason)}<br>对象：${esc(l.entity_id)}</p><details><summary>查看原值与新值</summary><div class="form-row"><div><label>原值</label><pre>${esc(l.before_data?JSON.stringify(JSON.parse(l.before_data),null,2):'无')}</pre></div><div><label>新值</label><pre>${esc(l.after_data?JSON.stringify(JSON.parse(l.after_data),null,2):'无')}</pre></div></div></details>${l.can_restore&&l.semester_id===state.semester&&selectedSemester().status==='current'?`<button type="button" data-restore-log="${esc(l.id)}">恢复记录</button>`:''}</article>`).join('')||'<div class="empty">当前条件下没有日志</div>'}<div class="pagination"><span>共${data.count}条 · 第${state.logsPage}页</span><button id="previous" ${state.logsPage<=1?'disabled':''}>上一页</button><button id="next" ${state.logsPage*100>=data.count?'disabled':''}>下一页</button></div></div>`;
+  $$('[data-restore-log]').forEach(button=>button.onclick=()=>restoreFromLog(data.rows.find(log=>log.id===button.dataset.restoreLog)));
+  bindFilter(true);$('#previous').onclick=()=>{state.logsPage--;renderLogs().catch(e=>toast(e.message));};$('#next').onclick=()=>{state.logsPage++;renderLogs().catch(e=>toast(e.message));};
+}
+function parseRoster(text){const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/).filter(l=>l.trim());return lines.map((line,index)=>{const parts=line.split(/[,，\t ]+/).map(s=>s.trim().replace(/^"|"$/g,''));if(index===0&&/学号/.test(parts[0]))return null;if(parts.length!==2)throw Error(`第${index+1}行需要“学号 姓名”两列`);return {studentNo:parts[0],name:parts[1]};}).filter(Boolean);}
+function credentialsDialog(rows,title='初始密码'){if(!rows.length){toast('没有新建账号，无需生成密码');return;}openDialog(`<h2>${esc(title)}</h2>${notice('密码仅显示这一次，请下载后单独发给本人。不要发到班级群。','warn')}<div class="credentials">${rows.map(r=>`${esc(r.studentNo)} ${esc(r.name)}\n${esc(r.password)}`).join('\n\n')}</div><div class="form-footer"><button id="download-credentials" class="primary">下载账号密码Excel</button></div>`);$('#download-credentials').onclick=()=>download(xlsx([{name:'初始密码',headers:['学号','姓名','初始密码'],rows:rows.map(r=>[r.studentNo,r.name,r.password])}]),stamp()+'.credentials.xlsx');}
+async function renderUsers(){await loadUsers();$('#content').innerHTML=heading('名单与账号','','<button class="primary" id="import-roster">批量导入名单</button>')+notice('导入格式为“学号＋姓名”。已有学号识别为同一学生，不重新生成账号或覆盖密码。')+`<div class="card"><div class="table-title"><h2>账号列表</h2><span class="muted">${state.users.length}人</span></div><div class="table-wrap"><table><thead><tr><th>学号</th><th>姓名</th><th>角色</th><th>状态</th><th>首次改密</th><th>操作</th></tr></thead><tbody>${state.users.map(u=>`<tr><td>${esc(u.student_no)}</td><td>${esc(u.name)}</td><td>${esc(roleTitle(u))}</td><td>${u.status==='enabled'?'启用':'停用'}</td><td>${u.must_change_password?'待修改':'已完成'}</td><td><div class="actions">${u.role!=='admin'?`<button data-user="${esc(u.id)}" data-action="status">${u.status==='enabled'?'停用':'启用'}</button>`:''}<button data-user="${esc(u.id)}" data-action="reset">重置密码</button><button data-user="${esc(u.id)}" data-action="name">更正姓名</button></div></td></tr>`).join('')}</tbody></table></div></div>`;
+  $('#import-roster').onclick=()=>{openDialog(`<h2>批量导入名单</h2><p class="muted">从Excel复制“学号、姓名”两列粘贴在下面，或选择UTF-8编码的CSV／TXT文件。不会导入历史分数。</p><input id="roster-file" type="file" accept=".csv,.txt,.tsv"><form id="roster-form"><label>每行一人，学号在前，姓名在后</label><textarea name="roster" rows="10" required placeholder="学号 姓名"></textarea><div class="form-footer"><button class="primary" type="submit">预览并确认导入</button></div></form>`);$('#roster-file').onchange=async e=>{const file=e.target.files[0];if(file){if(file.size>30000){toast('名单文件过大');return;}$('textarea[name="roster"]').value=await file.text();}};$('#roster-form').onsubmit=e=>{e.preventDefault();busy($('button',e.target),async()=>{const rows=parseRoster(new FormData(e.target).get('roster'));if(rows.length>47||!rows.length)throw Error('请提供1至47人的名单');if(new Set(rows.map(r=>r.studentNo)).size!==rows.length)throw Error('名单中有重复学号');if(!confirm(`导入预览：共${rows.length}人\n\n${rows.map(r=>r.studentNo+' '+r.name).join('\n')}\n\n同学号不覆盖密码。确认导入？`))return;const result=await api('/roster',{rows});closeDialog();await renderUsers();toast(`新增${result.added}名学期成员，当前共${result.count}人`);credentialsDialog(result.credentials);});};};
+  $$('[data-user]').forEach(b=>b.onclick=()=>{const u=state.users.find(u=>u.id===b.dataset.user),action=b.dataset.action;openDialog(`<h2>${esc(b.textContent)}</h2><p class="muted">${esc(u.name)} · ${esc(u.student_no)}</p><form id="account-form">${action==='name'?`<label>更正后的姓名</label><input name="name" value="${esc(u.name)}" required maxlength="30">`:''}<label>操作原因</label><textarea name="explanation" required maxlength="500"></textarea><div class="form-footer"><button type="submit" class="primary">确认操作</button></div></form>`);$('#account-form').onsubmit=e=>{e.preventDefault();busy($('button',e.target),async()=>{const result=await api('/users/'+u.id,{...Object.fromEntries(new FormData(e.target)),action,status:u.status==='enabled'?'disabled':'enabled'});closeDialog();if(u.id===state.user.id&&action==='reset'){state.user=null;renderLogin();credentialsDialog([{studentNo:u.student_no,name:u.name,password:result.password}],'管理员重置密码');return;}await renderUsers();toast('账号已更新，原登录会话已撤销');if(result.password)credentialsDialog([{studentNo:u.student_no,name:u.name,password:result.password}],'重置后的初始密码');});};});
+}
+async function renderCadres(){
+  if(state.user.role==='advisor')return renderAdvisorCadres();
+  state.users=(await api('/cadres')).rows;
+  const cadres=state.users.filter(u=>u.role==='cadre'),students=state.users.filter(u=>u.role==='student');
+  const editable=u=>isAdmin()||u.id!==state.user.id&&!(u.role==='cadre'&&u.office_name==='副班长');
+  const person=u=>'<article class="cadre-person"><div><strong>'+esc(u.name)+'</strong><p class="muted">'+esc(u.student_no)+' · '+(u.status==='enabled'?'账号启用':'账号停用')+'</p>'+(u.role==='cadre'?'<span class="badge">'+esc(u.office_name||'待设置职位')+'</span>':'')+'</div><div class="cadre-actions">'+(!editable(u)?'<span class="muted">由班长任免</span>':u.role==='cadre'?'<button type="button" data-cadre-user="'+esc(u.id)+'" data-cadre-op="position">'+(u.office_name?'更改职位':'设置职位')+'</button><button type="button" class="danger" data-cadre-user="'+esc(u.id)+'" data-cadre-op="remove">取消班委</button>':'<button type="button" class="primary" data-cadre-user="'+esc(u.id)+'" data-cadre-op="assign">设为班委</button>')+'</div></article>';
+  $('#content').innerHTML=heading('班委管理','')+notice('班长（团支书）由你担任。班委可登记、修改和作废当前学期记录；取消班委后恢复为学生。任免和职位调整会留痕，账号保持登录。副班长可以管理其他班委；班长和副班长职位仍由班长任免。')+'<section class="card"><div class="table-title"><h2>当前班委</h2><span class="muted">'+cadres.length+'人</span></div><div class="cadre-list">'+(cadres.map(person).join('')||'<div class="empty">尚未指定班委，请从下方选择同学。</div>')+'</div></section><section class="card"><div class="table-title"><h2>从学生中选择</h2><span class="muted">'+students.length+'人</span></div><input id="cadre-search" aria-label="查找同学" placeholder="输入学号或姓名查找"><div id="cadre-candidates" class="cadre-list"></div></section>';
+  function bind(){
+    $$('[data-cadre-user]').forEach(button=>button.onclick=()=>{
+      const target=state.users.find(u=>u.id===button.dataset.cadreUser),remove=button.dataset.cadreOp==='remove',nextRole=remove?'student':'cadre',label=remove?'取消班委':target.role==='cadre'?'更改班委职位':'设为班委';
+      openDialog('<div class="attendance-dialog"><h2>'+label+'</h2><p class="muted">'+esc(target.name)+' · '+esc(target.student_no)+'</p><form id="cadre-role-form">'+(!remove?'<label for="cadre-position">班委职位</label><select id="cadre-position" name="officeName" required><option value="">请选择职位</option>'+OFFICES.filter(office=>isAdmin()||office!=='副班长').map(office=>'<option value="'+esc(office)+'" '+(target.office_name===office?'selected':'')+'>'+esc(office)+'</option>').join('')+'</select>':'')+'<div class="form-footer"><button type="submit" class="'+(remove?'danger':'primary')+'">确认'+label+'</button></div></form></div>');
+      $('#cadre-role-form').onsubmit=e=>{e.preventDefault();busy($('button[type="submit"]',e.target),async()=>{
+        const values=Object.fromEntries(new FormData(e.target));await api('/users/'+target.id,{action:'role',role:nextRole,...values});
+        closeDialog();await renderCadres();toast(target.name+(remove?'已恢复为学生':'已设置为'+values.officeName)+'，操作已留痕');
+      });};
+    });
+  }
+  function show(query=''){$('#cadre-candidates').innerHTML=students.filter(u=>(u.name+' '+u.student_no).includes(query.trim())).map(person).join('')||'<div class="empty">没有匹配的同学</div>';bind();}
+  show();$('#cadre-search').oninput=e=>show(e.target.value);
+}
+function renderSemesters(){const sem=state.semesters.find(s=>s.status==='current');$('#content').innerHTML=heading('学期管理','只有管理员能调整当前校历或切换学期；归档后所有人只读。')+`<div class="card"><h2>当前学期</h2><form id="semester-update"><label>学期名称</label><input name="name" value="${esc(sem.name)}" required maxlength="80"><div class="form-row"><div><label>开始日期</label><input name="startDate" type="date" value="${sem.start_date}" required></div><div><label>结束日期</label><input name="endDate" type="date" value="${sem.end_date}" required></div></div><label>校历说明</label><textarea name="note" maxlength="1000">${esc(sem.calendar_note)}</textarea><label>修改原因</label><input name="explanation" required maxlength="500"><div class="form-footer"><button class="primary" type="submit">保存当前学期设置</button></div></form></div><div class="card"><h2>创建并切换下一学期</h2>${notice('确认后当前学期永久转为只读，现有名单带入新学期，分数从290.0重新起算。系统会先下载完整备份。','warn')}<form id="semester-switch"><label>新学期名称</label><input name="name" required maxlength="80" placeholder="例如：2026-2027学年第2学期"><div class="form-row"><div><label>开始日期</label><input name="startDate" type="date" required></div><div><label>结束日期</label><input name="endDate" type="date" required></div></div><label>校历说明</label><textarea name="note" maxlength="1000"></textarea><label>切换原因</label><input name="explanation" required maxlength="500"><div class="form-footer"><button class="danger" type="submit">备份并确认切换</button></div></form></div><div class="card"><h2>学期档案</h2>${state.semesters.map(s=>`<p>${esc(s.name)} <span class="badge">${s.status==='current'?'当前':'已归档'}</span><br><small class="muted">${s.start_date} 至 ${s.end_date}</small></p>`).join('')}</div>`;
+  for(const [id,action] of [['semester-update','update'],['semester-switch','switch']])$('#'+id).onsubmit=e=>{e.preventDefault();busy($('button[type="submit"]',e.target),async()=>{const values=Object.fromEntries(new FormData(e.target));if(action==='switch'){if(!confirm('确认归档当前学期并开启新学期？归档后不能再改旧学期记录。'))return;await backup();if(!confirm('请确认完整备份已经下载保存，再继续切换。'))return;}await api('/semesters',{...values,action});state.semesters=(await api('/semesters')).rows;state.semester=state.semesters.find(s=>s.status==='current').id;await renderShell();toast(action==='switch'?'新学期已开启，旧学期已归档':'学期设置已保存');});};
+}
+async function allPages(path,filters){const first=await api(path+'?'+params(filters,1)),rows=[...first.rows];for(let p=2;p<=Math.ceil(first.count/100);p++){const part=await api(path+'?'+params(filters,p));rows.push(...part.rows);}return rows;}
+function sheetsFor(kind,rows){if(kind==='summary')return {name:'学期汇总',headers:['学号','姓名','基础分','累计加分','累计扣分','最终得分'],widths:[20,14,12,12,12,12],rows:rows.map(r=>[r.student_no,r.name,290,r.plus/10,r.minus/10,r.total/10])};if(kind==='records')return {name:'记分明细',headers:['学号','姓名','日期','事由','分值','来源说明','最近操作人','最近操作时间'],widths:[18,12,15,22,10,40,12,23],rows:rows.map(r=>[r.student_no,r.name,r.occurred_on,r.reason_name,r.score_tenths/10,r.source_note,r.operator_name,dateTime(r.updated_at)])};return {name:'操作日志',headers:['时间','操作人','操作','对象编号','原因','原值','新值'],widths:[22,12,12,22,30,45,45],rows:rows.map(r=>[dateTime(r.operated_at),r.operator_name_snapshot,actionName[r.action]||r.action,r.entity_id,r.operation_reason,r.before_data||'',r.after_data||''])};}
+async function backup(){const data=await api('/backup',{});download(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),`${state.user.classNumber||'10001'}完整备份-${stamp()}.json`);return data;}
+function renderAdvisorExports(){
+  $('#content').innerHTML=heading('导出与备份','')+archivedNotice()+'<section class="card"><h2>按原表导出</h2><p class="muted">Excel沿用原表格式，包含所选班级、学期的考勤和操行分。</p><div class="export-choice"><button id="template-xlsx" class="primary">按原表下载 Excel</button></div></section>';
+  $('#template-xlsx').onclick=e=>exportTemplateReport('xlsx',e.currentTarget);
+}
+function renderExports(){if(state.user.role==='advisor'){renderAdvisorExports();return;}$('#content').innerHTML=heading('导出与备份','考勤和操行分按原表导出，完整备份用于搬家恢复。')+archivedNotice()+`<section class="card"><h2>按原表导出</h2><p class="muted">Excel沿用原表格式；PDF单页展示完整表格，可放大查看。文件包含所选学期全班有效考勤和操行分。请假、旷课、迟到统计登记次数，时间说明按录入原文放在详情中。</p><div class="export-choice"><button id="template-xlsx" class="primary">按原表下载 Excel</button><button id="template-pdf">按原表下载 PDF</button></div></section><details class="card"><summary>其他数据导出（明细与修订日志）</summary><form id="export-form" style="margin-top:20px"><div class="form-row"><div><label>内容</label><select name="kind"><option value="records">记分明细</option><option value="logs">操作日志</option></select></div><div><label>学生范围（仅明细生效）</label><select name="student"><option value="">全部学生</option>${state.members.map(r=>`<option value="${esc(r.student_id)}">${esc(r.name)} · ${esc(r.student_no)}</option>`).join('')}</select></div></div><div class="form-row"><div><label>事由（仅明细生效）</label><input name="reasonText" maxlength="80" placeholder="输入事由关键词"></div></div><div class="form-row"><div><label>开始日期（明细／日志）</label><input name="from" type="date"></div><div><label>结束日期（明细／日志）</label><input name="to" type="date"></div></div><p class="muted">逐笔明细与修订日志用于核对；公示请使用上方原表导出。导出个人明细或日志前请核对接收范围。</p><div class="export-choice" style="margin-top:20px"><button type="submit" name="format" value="xlsx" class="primary">下载Excel</button><button type="submit" name="format" value="pdf">下载PDF</button></div><div id="export-progress" class="export-progress" role="status"></div></form></details><div class="card"><h2>完整备份与恢复</h2>${notice('备份含密码摘要和个人明细，请由你单独保管，不要发到班级群。恢复后所有账号需重新登录。','warn')}<p class="muted">每天启动会自动生成日备份。记分结束后仍建议下载完整备份，并额外存一份到另一台设备。</p><button class="primary" id="full-backup">下载全部数据备份</button><hr class="hr"><h3>核验恢复文件</h3><p class="muted">选择备份可检查完整性和数据数量，不会改动当前数据。正式恢复使用交付包中的恢复工具，导入到新建空数据库后再切换连接，保留原库便于回退。</p><input id="check-backup" type="file" accept=".json"><div id="backup-check-result" style="margin-top:15px"></div></div>`;
+  for(const format of ['xlsx','pdf'])$('#template-'+format).onclick=e=>exportTemplateReport(format,e.currentTarget);
+  $('#export-form').onsubmit=e=>{e.preventDefault();const button=e.submitter,format=button.value;busy(button,async()=>{const values=Object.fromEntries(new FormData(e.target)),{kind,...filters}=values;if(filters.from&&filters.to&&filters.from>filters.to)throw Error('开始日期不能晚于结束日期');const status=$('#export-progress');status.textContent='正在读取报表数据…';
+    try{const rows=kind==='summary'?(await api('/summary?semester='+state.semester)).rows:await allPages(kind==='records'?'/records':'/logs',kind==='records'?{...filters,status:'valid'}:filters);
+      const sheet=sheetsFor(kind,rows),time=dateTime(new Date().toISOString()),sem=selectedSemester();
+      await api('/export-log',{kind,filters:{...filters,semester:state.semester,format}});
+      let blob;if(format==='xlsx')blob=xlsx([sheet,{name:'导出说明',headers:['项目','内容'],rows:[['班级',`软件技术${state.user.classNumber||'10001'}班`],['学期',sem.name],['导出时间',time],['基础分','290.0'],['计算口径','仅有效记录参与汇总；按学号排列，不设排名'],['筛选条件',JSON.stringify(filters)]]}]);
+      else blob=await pdf(`软件技术${state.user.classNumber||'10001'}班 · ${sheet.name}`,`${sem.name} | 导出时间 ${time} | 不设排名`,sheet,message=>status.textContent=message);
+      download(blob,`${sheet.name}-${stamp()}.${format}`);status.textContent='文件已生成，请在浏览器下载列表中查看。';
+    }catch(err){status.textContent='导出未完成，请重试。';throw err;}
+  });};
+  $('#full-backup').onclick=e=>busy(e.target,async()=>{await backup();toast('完整备份已生成，请保存到安全位置');});
+  $('#check-backup').onchange=e=>busy(null,async()=>{const f=e.target.files[0];if(!f)return;if(f.size>100*1024*1024)throw Error('文件超过100MB，请使用恢复工具检查');const data=JSON.parse(await f.text());if(data.format!=='class-10001-backup'||![1,2,3,4,5,6,7,8,9,10].includes(data.version))throw Error('不是本系统支持的备份');const {sha256,...payload}=data;const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload))))].map(b=>b.toString(16).padStart(2,'0')).join('');if(hash!==sha256)throw Error('备份完整性校验失败，文件可能已被修改');$('#backup-check-result').innerHTML=notice(`校验通过。备份时间：${dateTime(data.exportedAt)}；学生${data.tables.students.length}人，学期${data.tables.semesters.length}个，记分${data.tables.score_records.length}条，考勤${data.tables.attendance_records?.length||0}条，日志${data.tables.audit_logs.length}条。当前系统未作任何修改。`);});
+}
+function passwordForm(root){
+  const auth=!!root.closest('.login-page'),eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
+  const fields=[['oldPassword','原密码','current-password'],['newPassword','新密码','new-password'],['confirmPassword','再次输入新密码','new-password']];
+  root.innerHTML='<form id="password-form" novalidate><div id="password-error" class="'+(auth?'login-error':'notice error')+'" role="alert" aria-live="assertive" hidden><span id="password-error-text"></span></div>'+fields.map(([name,label,autocomplete])=>'<div class="'+(auth?'login-field':'password-field')+'"><label for="password-'+name+'">'+label+'</label><div class="'+(auth?'login-password-wrap':'')+'"><input id="password-'+name+'" name="'+name+'" type="password" required '+(name==='oldPassword'?'':'minlength="10" ')+'maxlength="100" autocomplete="'+autocomplete+'" placeholder="'+(name==='oldPassword'?'请输入当前密码':name==='newPassword'?'至少10位，同时包含字母和数字':'请再次输入新密码')+'" aria-describedby="password-error-text">'+(auth?'<button class="login-toggle-password" type="button" data-password-toggle="'+name+'" aria-label="显示'+label+'" aria-pressed="false">'+eye+'</button>':'')+'</div></div>').join('')+'<div class="form-footer"><button class="'+(auth?'login-submit':'primary')+'" type="submit">保存新密码</button></div></form>';
+  const form=$('#password-form'),button=$('button[type="submit"]',form),error=$('#password-error'),message=$('#password-error-text');
+  const showError=(text,field)=>{message.textContent=text;error.hidden=false;if(field){field.setAttribute('aria-invalid','true');field.focus();}};
+  $$('[data-password-toggle]',form).forEach(toggle=>toggle.onclick=()=>{const field=$('[name="'+toggle.dataset.passwordToggle+'"]',form),visible=field.type==='password';field.type=visible?'text':'password';toggle.setAttribute('aria-pressed',String(visible));toggle.setAttribute('aria-label',(visible?'隐藏':'显示')+fields.find(([name])=>name===field.name)[1]);});
+  form.oninput=e=>e.target.removeAttribute('aria-invalid');
+  form.onsubmit=async event=>{
+    event.preventDefault();if(button.disabled)return;error.hidden=true;$$('input',form).forEach(i=>i.removeAttribute('aria-invalid'));
+    const values=Object.fromEntries(new FormData(form)),old=$('[name="oldPassword"]',form),next=$('[name="newPassword"]',form),confirm=$('[name="confirmPassword"]',form);
+    if(!values.oldPassword){showError('请填写原密码',old);return;}
+    if(values.newPassword.length<10||values.newPassword.length>100||!/[A-Za-z]/.test(values.newPassword)||!/\d/.test(values.newPassword)){showError('新密码需要10至100位，同时包含字母和数字',next);return;}
+    if(values.newPassword!==values.confirmPassword){showError('两次输入的新密码不一致',confirm);return;}
+    const controls=$$('input,button',form);controls.forEach(i=>i.disabled=true);form.setAttribute('aria-busy','true');button.innerHTML=(auth?'<span class="login-spinner" aria-hidden="true"></span>':'')+'正在保存…';
+    try{
+      const result=await api('/password',values);try{await updateRememberedLogin(state.user.studentNo,values.newPassword);}catch{await forgetPassword().catch(()=>{});}state.user=result.user;await enter();toast('密码已修改');
+    }catch(e){if(form.isConnected)showError(e.message,e.message.includes('原密码')?old:null);}
+    finally{if(form.isConnected){controls.forEach(i=>i.disabled=false);form.removeAttribute('aria-busy');button.textContent='保存新密码';}}
+  };
+}
+function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><button id="logout" class="danger">退出登录</button>`;passwordForm($('#password-root'));$('#logout').onclick=e=>logoutAccount(e.currentTarget);}
+function offlineState(){$('#offline').hidden=true;}window.addEventListener('online',offlineState);window.addEventListener('offline',offlineState);offlineState();
+let roleCheckPending=false;
+async function refreshRole(){
+  const previous=state.user;
+  if(!previous||previous.role==='advisor'||previous.mustChangePassword||document.hidden||roleCheckPending)return;
+  roleCheckPending=true;
+  try{
+    const {user}=await api('/me');
+    if(state.user!==previous||(user.role===previous.role&&user.officeName===previous.officeName))return;
+    state.user=user;
+    state.members=[];state.users=[];state.filters={};state.page=1;
+    closeDialog();
+    state.detailTab=null;state.view=canBrowseClass()?'overview':'mine';
+    await renderShell();
+    toast('班委身份已更新');
+  }catch{
+    // Temporary connection failures can be retried on the next check.
+  }finally{roleCheckPending=false;}
+}
+function captureEntryForm(){
+  const form=$('#entry-form, #attendance-entry-form');
+  if(!form)return null;
+  const fields=$$('input[id], select[id], textarea[id]',form).map(field=>[field.id,field.value]);
+  const members=new Set($$('input[name="members"]:checked',form).map(field=>field.value));
+  return {id:form.id,fields,members};
+}
+function restoreEntryForm(draft){
+  const form=$('#'+draft.id);
+  if(!form)return;
+  for(const [id,value] of draft.fields){
+    const field=$('#'+id,form);
+    if(field)field.value=value;
+  }
+  for(const field of $$('input[name="members"]',form))field.checked=draft.members.has(field.value);
+  $('[data-date-mode]',form)?.dispatchEvent(new Event('change',{bubbles:true}));
+  form.dispatchEvent(new Event('input',{bubbles:true}));
+  if(draft.id==='entry-form'){
+    const search=$('#student-search',form);
+    search.dispatchEvent(new Event('input',{bubbles:true}));
+  }else{
+    const search=$('#attendance-student-search',form);
+    search.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+}
+let refreshOnReturn=false,returnRefreshTimer;
+function queueReturnRefresh(){
+  if(!refreshOnReturn||document.hidden)return;
+  clearTimeout(returnRefreshTimer);
+  returnRefreshTimer=setTimeout(refreshReturnedPage,100);
+}
+async function refreshReturnedPage(){
+  if(!refreshOnReturn||document.hidden)return;
+  if($('#dialog').open)return;
+  const root=$('#content');
+  if(!state.user||!root){refreshOnReturn=false;return;}
+  if($('form button[type="submit"]:disabled',root)){queueReturnRefresh();return;}
+  refreshOnReturn=false;
+  readCache.clear();
+  if(state.view==='settings')return;
+  const draft=captureEntryForm();
+  const {user,view,semester}=state;
+  await renderContent();
+  if(draft&&state.user===user&&state.view===view&&state.semester===semester&&root.isConnected){
+    restoreEntryForm(draft);
+  }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)refreshOnReturn=true;
+  else queueReturnRefresh();
+});
+window.addEventListener('blur',()=>{refreshOnReturn=true;});
+window.addEventListener('focus',queueReturnRefresh);
+window.addEventListener('pageshow',event=>{
+  if(event.persisted){refreshOnReturn=true;queueReturnRefresh();}
+});
+$('#dialog').addEventListener('close',queueReturnRefresh);
+enablePullRefresh({
+  canRefresh:()=>!document.hidden&&
+    !document.querySelector('form button[type="submit"]:disabled, #content .loading')&&
+    (!state.user||!!$('#content')),
+  refresh:async()=>{
+    clearTimeout(returnRefreshTimer);
+    refreshOnReturn=false;
+    readCache.clear();
+    if(!state.user){
+      await start();
+      if($('#retry-start'))throw Error('刷新失败，请重试');
+      return;
+    }
+    const {user,view,semester}=state;
+    const root=$('#content');
+    const draft=captureEntryForm();
+    const fields=$$('input[id]:not([type="file"]),select[id],textarea[id]',root)
+      .map(field=>({id:field.id,value:field.value,checked:field.checked}));
+    await renderContent();
+    if(state.user!==user||state.view!==view||state.semester!==semester||!root.isConnected)return;
+    if($('#retry-content',root))throw Error('刷新失败，请重试');
+    if(draft)restoreEntryForm(draft);
+    else for(const saved of fields){
+      const field=$('#'+saved.id,root);
+      if(field){field.value=saved.value;field.checked=saved.checked;}
+    }
+  }
+});
+
+document.addEventListener('visibilitychange',refreshRole);
+window.addEventListener('focus',refreshRole);
+setInterval(refreshRole,15000);
+async function start(){
+  try{
+    const query=new URLSearchParams({semester:state.semester});
+    const rememberedClass=rememberedAdvisorClass();
+    if(rememberedClass)query.set('class',rememberedClass);
+    let data;
+    try{
+      data=await api('/bootstrap?'+query);
+    }catch(error){
+      // If access to the remembered class was removed, load the current default.
+      if(!rememberedClass||error.status!==403)throw error;
+      rememberAdvisorClass('');
+      query.delete('class');
+      data=await api('/bootstrap?'+query);
+    }
+    if(!data.initialized){renderSetup();return;}
+    state.user=data.user;
+    if(!state.user){renderLogin();return;}
+    await enter(data);
+  }catch(e){
+    authLayout(`<h2>暂时无法打开系统</h2>${notice(e.message,'error')}<button id="retry-start">重试</button>`);
+    $('#retry-start').onclick=start;
+  }
+}
+start();

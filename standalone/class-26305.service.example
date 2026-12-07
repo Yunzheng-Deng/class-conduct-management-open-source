@@ -1,0 +1,16 @@
+[Unit]
+Description=Class 10001 Conduct Score
+After=network.target
+
+[Service]
+Type=simple
+User=conduct
+Group=conduct
+WorkingDirectory=/opt/class-10001
+ExecStart=/usr/bin/node /opt/class-10001/server.mjs
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+# 将下面域名替换成你自己的实际域名，配置正确DNS后由Caddy提供HTTPS。
+class.example.cn {
+    reverse_proxy 127.0.0.1:3000
+}

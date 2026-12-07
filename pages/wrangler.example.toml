@@ -1,0 +1,14 @@
+name = "class-10001"
+compatibility_date = "2026-11-13"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "class-10001"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[d1_databases]]
+binding = "DB_10002"
+database_name = "class-10002"
+database_id = "00000000-0000-0000-0000-000000000000"

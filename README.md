@@ -1,0 +1,25 @@
+# 班级考勤操行分管理系统
+
+班级考勤、操行分、名单、公告和审计管理。公开仓库包含三个部署版本的源码，所有数据库均从空库初始化。
+
+| 目录 | 用途 |
+| --- | --- |
+| [pages](pages) | 当前主线，使用 Cloudflare Pages、Functions 和 D1，支持双班、导员权限和表格导出 |
+| [standalone](standalone) | 独立部署版，使用 Node.js 24+ 与 SQLite |
+| [legacy-worker](legacy-worker) | 早期 Cloudflare Workers 版，供迁移和维护参考 |
+
+## 独立部署版
+
+进入 standalone 后运行 `npm run setup` 和 `npm start`。浏览器打开 `http://localhost:3000`，使用本地 .env 文件中的 SETUP_KEY 初始化。新账号的临时密码由系统随机生成，首次登录后修改。
+
+## Cloudflare Pages 版
+
+1. 进入 pages，创建两个新的 D1 数据库。将 wrangler.example.toml 复制为 wrangler.toml，填写实际的项目名和数据库配置。示例班级编号为 10001 和 10002。
+2. 登录 Wrangler 后，在两个新库中分别运行 `npx wrangler d1 execute DB --remote --file=schema.sql` 与 `npx wrangler d1 execute DB_10002 --remote --file=schema.sql`。
+3. 创建 Pages 项目，从 pages 目录运行 `npx wrangler pages deploy public`。在 Pages 项目中设置随机 SETUP_KEY 作为 Secret，再打开站点初始化主班。初始化第二个班时，将同样的部署配置用于临时初始化环境，在该环境里将 DB 指向第二个空库。
+4. 只有需要导员账号时才配置 advisor_accounts 和 advisor_classes。对照 schema.sql 将导员放在主班数据库，用 src/worker.js 的 hashPassword 函数生成密码摘要，再按需授予班级访问权限。
+5. Excel 导出使用空白通用模板，按学号顺序填充本学期名单。模板容量为每班 47 人。
+
+## 许可证
+
+项目原创源码使用 MIT 许可证。第三方库和字体的原许可证随各目录中的 THIRD_PARTY_NOTICES.md 一同提供。

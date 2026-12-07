@@ -1,0 +1,14 @@
+{
+  "name": "class-10001-domestic",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "班级操行分管理系统，Node.js与本机SQLite，适合国内服务器部署",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "setup": "node tools/setup-local.mjs",
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "restore": "node tools/restore-local.mjs"
+  }
+}

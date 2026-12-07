@@ -1,0 +1,637 @@
+import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
+import {createAdvisorCadres} from './advisor-cadres.js';
+import {createAdvisorAccess} from './advisor.js';
+import {recordDateOrder} from './record-order.js';
+import {createConductNotice} from './conduct-notice.js';
+import defaults from '../reasons.json' with { type: 'json' };
+import {createAttendanceHandlers} from './attendance.js';
+import {OFFICES,roleTitle,canManageCadres} from '../public/roles.js';
+import {isDateLabel} from '../public/record-date.js';
+
+const encoder = new TextEncoder();
+const MAX_BODY = 180000;
+const now = () => new Date().toISOString();
+const uuid = () => crypto.randomUUID();
+const hours = n => new Date(Date.now() + n * 3600000).toISOString();
+export class HttpError extends Error {
+  constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
+}
+const fail = (status, message, extra) => { throw new HttpError(status, message, extra); };
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }
+});
+const clean = (value, label, max = 1000) => {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > max) fail(400, `${label}不能为空且不能超过${max}字`);
+  return value.trim();
+};
+export function validDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+}
+function date(value) { if (!validDate(value)) fail(400, '日期格式无效'); return value; }
+function recordDate(value){return isDateLabel(value)?value:date(value);}
+function passwordPolicy(value) {
+  if (typeof value !== 'string' || value.length < 10 || value.length > 100 || !/[A-Za-z]/.test(value) || !/\d/.test(value))
+    fail(400, '密码需要10至100位，同时包含字母和数字');
+  return value;
+}
+const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+const unhex = str => Uint8Array.from(str.match(/../g) || [], n => parseInt(n, 16));
+const equal = (a, b) => {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] || 0) ^ (b[i] || 0);
+  return diff === 0;
+};
+export async function digest(text) { return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text)))); }
+export async function hashPassword(value, salt = crypto.getRandomValues(new Uint8Array(16))) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(value), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return `pbkdf2-sha256$100000$${hex(salt)}$${hex(new Uint8Array(bits))}`;
+}
+async function verifyPassword(value, encoded) {
+  const parts = encoded.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2-sha256' || parts[1] !== '100000') return false;
+  const check = await hashPassword(value, unhex(parts[2]));
+  return equal(encoder.encode(check), encoder.encode(encoded));
+}
+// Class policy: all initial/reset passwords are fixed; each user must replace it before accessing data.
+export const initialPassword = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+const stmt = (db, sql, args = []) => db.prepare(sql).bind(...args);
+const first = (db, sql, args) => stmt(db, sql, args).first();
+const all = async (db, sql, args) => (await stmt(db, sql, args).all()).results;
+function insertMany(db, table, columns, rows) {
+  const result = [], size = Math.floor(90 / columns.length);
+  for (let i = 0; i < rows.length; i += size) {
+    const part = rows.slice(i, i + size);
+    result.push(stmt(db, `INSERT INTO ${table} (${columns.join(',')}) VALUES ${part.map(() => '(' + columns.map(() => '?').join(',') + ')').join(',')}`, part.flat()));
+  }
+  return result;
+}
+function freeReason(db,user,name,points){
+  name=clean(name,'事由',80);
+  if(typeof points!=='number'||!Number.isFinite(points)||points===0||Math.abs(points)>10000||Math.abs(points*10-Math.round(points*10))>1e-8)fail(400,'分值须为非零数字，最多1位小数，绝对值不超过10000');
+  const reason={id:uuid(),reason_code:'free_'+uuid().replaceAll('-',''),name,score_tenths:Math.round(points*10)};
+  return {reason,statement:stmt(db,'INSERT INTO reason_versions VALUES (?,?,?,?,?,?,?,?)',[reason.id,reason.reason_code,1,name,reason.score_tenths,1,user.id,now()])};
+}
+function sourceNote(value){if(value===undefined)return '';if(typeof value!=='string'||value.length>1000)fail(400,'来源说明不能超过1000字');return value.trim();}
+function audit(db, user, entity, id, action, before, after, reason, student = null, semester = null) {
+  return stmt(db, 'INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+    uuid(), entity, id, semester, student, action, before === null ? null : JSON.stringify(before),
+    after === null ? null : JSON.stringify(after), user.id, user.name, reason, now(), uuid()
+  ]);
+}
+async function current(db, id) {
+  const sem = await first(db, id ? 'SELECT * FROM semesters WHERE id=?' : "SELECT * FROM semesters WHERE status='current'", id ? [id] : []);
+  if (!sem) fail(404, '未找到学期'); return sem;
+}
+function writeSemester(sem) { if (sem.status !== 'current') fail(409, '旧学期已归档，只能查看'); }
+function staff(user) { if (!['admin', 'cadre'].includes(user.role)) fail(403, '没有操作权限'); }
+function admin(user) { if (user.role !== 'admin') fail(403, '仅管理员可以操作'); }
+async function body(request) {
+  if (!request.headers.get('content-type')?.startsWith('application/json')) fail(415, '请求需要JSON格式');
+  if (Number(request.headers.get('content-length') || 0) > MAX_BODY) fail(413, '提交内容过大');
+  const reader = request.body?.getReader(); if (!reader) fail(400, '缺少提交内容');
+  let length = 0; const chunks = [];
+  while (true) {
+    const { done, value } = await reader.read(); if (done) break;
+    length += value.length; if (length > MAX_BODY) { await reader.cancel(); fail(413, '提交内容过大'); }
+    chunks.push(value);
+  }
+  const buffer = new Uint8Array(length); let offset = 0;
+  for (const c of chunks) { buffer.set(c, offset); offset += c.length; }
+  try { const value = JSON.parse(new TextDecoder().decode(buffer)); if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, '提交格式无效'); return value; }
+  catch (e) { if (e instanceof HttpError) throw e; fail(400, '提交内容不是有效JSON'); }
+}
+function sessionCookie(token, request, expired = false) {
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+  return `conduct_session=${expired ? '' : token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${expired ? 0 : 43200}${secure}`;
+}
+async function auth(request, db) {
+  const token = /(?:^|;\s*)conduct_session=([^;]+)/.exec(request.headers.get('cookie') || '')?.[1];
+  if (!token || token.length > 200) fail(401, '请先登录');
+  const user = await first(db, `SELECT u.*,s.name,s.student_no,se.id AS session_id FROM sessions se
+    JOIN users u ON u.id=se.user_id JOIN students s ON s.id=u.student_id
+    WHERE se.token_hash=? AND se.revoked_at IS NULL AND se.expires_at>? AND u.status='enabled'`, [await digest(token), now()]);
+  if (!user) fail(401, '登录已过期或账号已停用，请重新登录'); return user;
+}
+const classNumber = u => u.classNumber || '10001';
+const publicUser = u => ({
+  id:u.id,studentId:u.student_id,name:u.name,studentNo:u.student_no,role:u.role,
+  officeName:u.office_name||'',roleTitle:roleTitle(u),mustChangePassword:!!u.must_change_password,
+  classNumber:u.classNumber||'10001',
+  ...(u.role==='advisor'?{classes:u.classes}: {})
+});
+const reasonQuery = `SELECT r.* FROM reason_versions r WHERE r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) ORDER BY r.reason_code`;
+
+async function setup(request, env, data) {
+  const db = env.DB;
+  if (!env.SETUP_KEY || env.SETUP_KEY.length < 20) fail(503, '请先配置至少20位的SETUP_KEY初始化密钥');
+  if (!equal(encoder.encode(String(data.setupKey || '')), encoder.encode(env.SETUP_KEY))) fail(403, '初始化密钥不正确');
+  if (await first(db, 'SELECT id FROM users LIMIT 1')) fail(409, '系统已初始化，不能重复创建管理员');
+  const studentNo = clean(data.studentNo, '管理员学号', 30), name = clean(data.name, '管理员姓名', 30);
+  if (!/^[A-Za-z0-9_-]+$/.test(studentNo)) fail(400, '学号只能包含数字、字母、短横线或下划线');
+  const t = now(), sid = uuid(), uid = uuid(), semester = uuid(), member = uuid(), pw = initialPassword();
+  const user = { id: uid, name };
+  const statements = [
+    stmt(db, 'INSERT INTO students VALUES (?,?,?,?,?,?)', [sid, studentNo, name, 1, t, t]),
+    stmt(db, 'INSERT INTO users (id,student_id,role,password_hash,must_change_password,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)', [uid, sid, 'admin', await hashPassword(pw), 1, 'enabled', t, t]),
+    stmt(db, 'INSERT INTO semesters VALUES (?,?,?,?,?,?,?,?,?,?,?)', [semester, '2026-2027学年第1学期', '2026-09-07', '2027-01-24', 2900, 'current', '考试周和放假日期以教务处校历为准', uid, t, t, null]),
+    stmt(db, 'INSERT INTO semester_students VALUES (?,?,?,?,?,?)', [member, semester, sid, studentNo, name, t]),
+    ...insertMany(db, 'reason_versions', ['id','reason_code','version','name','score_tenths','enabled','published_by','published_at'], validateReasons(defaults).map(r => [uuid(), r.code, 1, r.name, Math.round(r.points * 10), r.enabled ? 1 : 0, uid, t])),
+    audit(db, user, 'system', 'setup', 'setup', null, { admin: studentNo, semester }, '首次初始化', sid, semester)
+  ];
+  await db.batch(statements);
+  return json({ studentNo, password: pw, message: '初始密码仅显示这一次，请立即保存并登录改密' }, 201);
+}
+
+async function login(request, env, data) {
+  const no = clean(data.studentNo, '学号', 30), password = clean(data.password, '密码', 100);
+  const lookup = db => first(db, 'SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id WHERE s.student_no=?', [no]);
+  const [original, second] = await Promise.all([lookup(env.DB), env.DB_10002 && lookup(env.DB_10002)]);
+  if (original && second) fail(409, '学号归属需要核对，请联系班长');
+  const db = second ? env.DB_10002 : env.DB;
+  const user = original || second;
+  if (second) user.classNumber = '10002';
+  if (user?.locked_until && user.locked_until > now()) fail(429, '登录失败次数过多，请15分钟后再试或联系管理员重置');
+  // A dummy derivation gives unknown accounts the same password-check work.
+  const valid = user ? await verifyPassword(password, user.password_hash) : (await hashPassword(password), false);
+  if (!valid || user?.status !== 'enabled') {
+    if (user) await stmt(db, `UPDATE users SET failed_attempts=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failed_attempts+1 END,
+      locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failed_attempts+1 END)>=5 THEN ? ELSE NULL END WHERE id=?`, [now(), now(), hours(0.25), user.id]).run();
+    fail(401, '学号或密码错误，或账号已停用');
+  }
+  const token = (second ? '10002.' : '') + hex(crypto.getRandomValues(new Uint8Array(32))), t = now();
+  await db.batch([
+    stmt(db, 'DELETE FROM sessions WHERE expires_at<? OR revoked_at IS NOT NULL', [t]),
+    stmt(db, 'INSERT INTO sessions VALUES (?,?,?,?,?,NULL)', [uuid(), user.id, await digest(token), t, hours(12)]),
+    stmt(db, 'UPDATE users SET failed_attempts=0,locked_until=NULL,last_login_at=? WHERE id=?', [t, user.id])
+  ]);
+  return json({ user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
+}
+
+async function summary(db, user, semesterId, selected) {
+  const sem = selected || await current(db, semesterId);
+  const rows = await all(db, `SELECT m.id AS member_id,m.student_id,m.student_no_snapshot AS student_no,m.name_snapshot AS name,
+    COALESCE(SUM(CASE WHEN r.status='valid' AND r.score_tenths>0 THEN r.score_tenths ELSE 0 END),0) AS plus,
+    COALESCE(SUM(CASE WHEN r.status='valid' AND r.score_tenths<0 THEN -r.score_tenths ELSE 0 END),0) AS minus,
+    ?+COALESCE(SUM(CASE WHEN r.status='valid' THEN r.score_tenths ELSE 0 END),0) AS total,
+    COALESCE(a.leave_count,0) AS leave_count,
+    COALESCE(a.absent_count,0) AS absent_count,
+    COALESCE(a.late_count,0) AS late_count
+    FROM semester_students m LEFT JOIN score_records r ON r.semester_student_id=m.id
+    LEFT JOIN (
+      SELECT attendance.semester_student_id,
+        SUM(CASE WHEN attendance.kind='leave' THEN attendance.count ELSE 0 END) AS leave_count,
+        SUM(CASE WHEN attendance.kind='absent' THEN attendance.count ELSE 0 END) AS absent_count,
+        SUM(CASE WHEN attendance.kind='late' THEN attendance.count ELSE 0 END) AS late_count
+      FROM attendance_count_items attendance
+      JOIN semester_students member ON member.id=attendance.semester_student_id
+      WHERE member.semester_id=? AND attendance.status='valid'
+      GROUP BY attendance.semester_student_id
+    ) a ON a.semester_student_id=m.id
+    WHERE m.semester_id=? ${user.role === 'student' ? 'AND m.student_id=?' : ''}
+    GROUP BY m.id ORDER BY m.student_no_snapshot COLLATE BINARY`, [sem.base_score_tenths, sem.id, sem.id, ...(user.role === 'student' ? [user.student_id] : [])]);
+  return { semester: sem, rows };
+}
+async function records(db, user, params) {
+  const sem = await current(db, params.get('semester'));
+  const wheres = ['m.semester_id=?'], args = [sem.id];
+  if (user.role === 'student') { wheres.push('m.student_id=?'); args.push(user.student_id); }
+  if (params.get('student')) { wheres.push('m.student_id=?'); args.push(params.get('student')); }
+  if (params.get('reason')) { wheres.push('r.reason_code=?'); args.push(params.get('reason')); }
+  if (params.get('reasonText')) { wheres.push('INSTR(v.name,?)>0'); args.push(clean(params.get('reasonText'),'查询事由',80)); }
+  if(params.get('from')||params.get('to'))wheres.push("r.occurred_on GLOB '????-??-??'");
+  if (params.get('from')) { wheres.push('r.occurred_on>=?'); args.push(date(params.get('from'))); }
+  if (params.get('to')) { wheres.push('r.occurred_on<=?'); args.push(date(params.get('to'))); }
+  if (['valid','void'].includes(params.get('status'))) { wheres.push('r.status=?'); args.push(params.get('status')); }
+  const page = Math.max(1, Math.min(100000, Number(params.get('page')) || 1));
+  const base = `FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
+    JOIN users u ON u.id=r.updated_by JOIN students s ON s.id=u.student_id WHERE ${wheres.join(' AND ')}`;
+  const [countResult,rowsResult]=await db.batch([
+    stmt(db,'SELECT COUNT(*) AS n '+base,args),
+    stmt(db, `SELECT r.*,m.student_id,m.student_no_snapshot AS student_no,m.name_snapshot AS name,m.semester_id,v.name AS reason_name,COALESCE((SELECT advisor_name FROM advisor_record_operators o WHERE o.entity_type='record' AND o.entity_id=r.id AND o.version=r.version),s.name) AS operator_name ${base}
+    ORDER BY ${recordDateOrder} LIMIT 100 OFFSET ?`, [...args, sem.start_date, sem.start_date, (page - 1) * 100])
+  ]);
+  const count=countResult.results[0],rows=rowsResult.results;
+  return { rows:user.role==='student'?rows.map(r=>Object.fromEntries(['id','student_id','student_no','name','semester_id','occurred_on','reason_name','score_tenths','status','original_text'].map(k=>[k,r[k]]))):rows, page, count: count.n, semester: sem };
+}
+async function duplicateRows(db, members, reason, occurredOn, excluded = '',reasonName='') {
+  return all(db, `SELECT r.id,r.semester_student_id,r.source_note,r.score_tenths,r.occurred_on,m.name_snapshot AS name
+    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE r.semester_student_id IN (${members.map(() => '?').join(',')})
+    AND (r.reason_code=? OR v.name=?) AND r.occurred_on=? AND r.status='valid' AND r.id!=?`, [...members, reason,reasonName, occurredOn, excluded]);
+}
+async function addRecords(db, user, data) {
+  user=await recordWriter(db,user,staff,fail);
+  const sem = await current(db, clean(data.semesterId, '学期ID', 80)); writeSemester(sem);
+  if (!Array.isArray(data.memberIds)) fail(400, '请选择学生');
+  const members = [...new Set(data.memberIds)];
+  if (!members.length || members.length > 47 || members.some(x => typeof x !== 'string' || x.length > 80)) fail(400, '请选择1至47名学生');
+  const submission = clean(data.submissionId, '提交编号', 80);
+  if(submission.startsWith('attendance:'))fail(400,'提交编号为系统保留，请重新登记');
+  const occurredOn = recordDate(data.date), source = sourceNote(data.source);
+  const manual=Object.hasOwn(data,'reason')||Object.hasOwn(data,'points');
+  const prepared=manual?freeReason(db,user,data.reason,data.points):null;
+  const reason = prepared?.reason||await first(db, 'SELECT * FROM reason_versions WHERE id=?', [clean(data.reasonId, '事由', 80)]);
+  if (!reason) fail(400, '事由不存在');
+  const existing = await all(db, `SELECT r.*,v.name AS reason_name,COALESCE(o.advisor_id,r.created_by) AS submitted_by
+    FROM score_records r JOIN reason_versions v ON v.id=r.reason_version_id
+    LEFT JOIN advisor_record_operators o ON o.entity_type='record' AND o.entity_id=r.id AND o.version=1
+    WHERE r.submission_id=?`, [submission]);
+  if (existing.length) {
+    const submitter=user.advisorIdentity?.id??user.id;
+    if (existing.length === members.length && existing.every(r => members.includes(r.semester_student_id) && r.submitted_by === submitter && (manual?r.reason_name===reason.name&&r.score_tenths===reason.score_tenths:r.reason_version_id===reason.id) && r.occurred_on === occurredOn && r.source_note === source))
+      return json({ saved: existing.length, alreadySaved: true });
+    fail(409, '提交编号已经使用，请刷新后重新提交');
+  }
+  const validMembers = await all(db, `SELECT id FROM semester_students WHERE semester_id=? AND id IN (${members.map(() => '?').join(',')})`, [sem.id, ...members]);
+  if (validMembers.length !== members.length) fail(400, '所选学生不属于本学期');
+  const duplicates = await duplicateRows(db, members, reason.reason_code, occurredOn,'',reason.name);
+  if (duplicates.length && data.confirmDuplicate !== true) fail(409, '已有相同事项，是否确认继续写入？', { code: 'DUPLICATE', duplicates });
+  const t = now();
+  const records=members.map(member=>({id:uuid(),member}));
+  const attribution=records.flatMap(({id})=>recordOperator(db,user,'record',id,1,t));
+  await db.batch([...(prepared?[prepared.statement]:[]),...attribution,...insertMany(db, 'score_records', [
+    'id','submission_id','semester_student_id','reason_version_id','reason_code','score_tenths','occurred_on','source_note','status','version',
+    'created_by','created_at','updated_by','updated_at','voided_at','operation_reason','duplicate_confirmed'
+  ], records.map(({id,member}) => [id, submission, member, reason.id, reason.reason_code, reason.score_tenths, occurredOn, source, 'valid', 1,
+    user.id, t, user.id, t, null, data.confirmDuplicate === true ? '新增记录；已确认重复录入' : '新增记录', data.confirmDuplicate === true ? 1 : 0]))]);
+  return json({ saved: members.length }, 201);
+}
+async function changeRecord(db, user, id, data) {
+  user=await recordEditor(db,user,data,staff,fail);
+  const old = await first(db, 'SELECT r.*,m.semester_id,v.name AS reason_name FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE r.id=?', [id]);
+  if (!old) fail(404, '记录不存在');
+  if(old.submission_id.startsWith('attendance:'))fail(409,'此扣分与考勤关联，请在考勤登记中修改、作废或恢复');
+  const sem = await current(db, old.semester_id); writeSemester(sem);
+  if (!Number.isInteger(data.version) || data.version !== old.version) fail(409, '记录已被他人更新，请刷新后重试');
+  const op = data.action;
+  if (!['update','void','restore'].includes(op)) fail(400, '未知操作');
+  if (op === 'restore') { admin(user); if (old.status !== 'void') fail(409, '记录已经有效'); }
+  else if (old.status !== 'valid') fail(409, '作废记录请先由管理员恢复');
+  let reason = { id: old.reason_version_id, reason_code: old.reason_code, score_tenths: old.score_tenths,name:old.reason_name },prepared=null;
+  if(op==='update'&&(Object.hasOwn(data,'reason')||Object.hasOwn(data,'points'))){
+    prepared=freeReason(db,user,data.reason,data.points);
+    if(prepared.reason.name!==old.reason_name||prepared.reason.score_tenths!==old.score_tenths)reason=prepared.reason;else prepared=null;
+  }else if (op === 'update' && data.reasonId && data.reasonId !== old.reason_version_id) {
+    reason = await first(db, 'SELECT * FROM reason_versions WHERE id=?', [data.reasonId]);
+    if (!reason) fail(400, '事由不存在');
+  }
+  const occurredOn = op === 'update' ? recordDate(data.date) : old.occurred_on;
+  const source = op === 'update' && data.source!==undefined ? sourceNote(data.source) : old.source_note;
+  const explanation = clean(data.explanation, '操作原因', 500);
+  const duplicates = op === 'void' ? [] : await duplicateRows(db, [old.semester_student_id], reason.reason_code, occurredOn, id,reason.name);
+  if (duplicates.length && data.confirmDuplicate !== true) fail(409, '已有相同事项，是否确认继续写入？', { code: 'DUPLICATE', duplicates });
+  const t = now();
+  const original=op==='update'&&(reason.name!==old.reason_name||reason.score_tenths!==old.score_tenths||occurredOn!==old.occurred_on||source!==old.source_note)?'':old.original_text;
+  const results = await db.batch([...recordOperator(db,user,'record',id,old.version+1,t),...(prepared?[prepared.statement]:[]),stmt(db, `UPDATE score_records SET reason_version_id=?,reason_code=?,score_tenths=?,occurred_on=?,source_note=?,status=?,version=?,
+    updated_by=?,updated_at=?,voided_at=?,operation_reason=?,duplicate_confirmed=?,original_text=? WHERE id=?`, [reason.id, reason.reason_code, reason.score_tenths,
+    occurredOn, source, op === 'void' ? 'void' : 'valid',old.version+1, user.id, t, op === 'void' ? t : null,
+    explanation + (data.confirmDuplicate === true ? '；已确认重复录入' : ''), data.confirmDuplicate === true ? 1 : 0,original, id])]);
+  const result=results.at(-1);
+  if (!result.meta.changes) fail(409, '记录已被他人更新，请刷新后重试');
+  return json({ saved: true });
+}
+
+async function importRoster(db, user, data) {
+  admin(user); const sem = await current(db); writeSemester(sem);
+  if (!Array.isArray(data.rows) || data.rows.length < 1 || data.rows.length > 47) fail(400, '每次导入1至47人');
+  const oldStudents = await all(db, 'SELECT * FROM students', []);
+  const accounts = await all(db, 'SELECT student_id FROM users', []);
+  const members = await all(db, 'SELECT student_id FROM semester_students WHERE semester_id=?', [sem.id]);
+  const names = new Set(), t = now(), studentRows = [], userRows = [], memberRows = [], credentials = [], logs = [];
+  for (const row of data.rows) {
+    const no = clean(row.studentNo, '学号', 30), name = clean(row.name, '姓名', 30);
+    if (!/^[A-Za-z0-9_-]+$/.test(no) || names.has(no)) fail(400, `学号无效或重复：${no}`);
+    names.add(no);
+    const existing = oldStudents.find(s => s.student_no === no);
+    if (existing && existing.name !== name) fail(409, `${no}已登记为${existing.name}，请先在账号管理中核对并更正姓名`);
+    const sid = existing?.id || uuid();
+    if (!existing) studentRows.push([sid, no, name, 1, t, t]);
+    if (!accounts.some(u => u.student_id === sid)) {
+      const pw = initialPassword(); credentials.push({ studentNo: no, name, password: pw });
+      userRows.push([uuid(), sid, 'student', await hashPassword(pw), 1, 'enabled', t, t]);
+    }
+    if (!members.some(m => m.student_id === sid)) {
+      memberRows.push([uuid(), sem.id, sid, no, name, t]);
+      logs.push([uuid(), 'roster', sid, sem.id, sid, 'import', null, JSON.stringify({ studentNo: no, name }), user.id, user.name, '批量导入名单', t, uuid()]);
+    }
+  }
+  if (members.length + memberRows.length > 47) fail(400, '本学期名单超过47人，请先核对学号');
+  const statements = [
+    ...insertMany(db, 'students', ['id','student_no','name','active','created_at','updated_at'], studentRows),
+    ...insertMany(db, 'users', ['id','student_id','role','password_hash','must_change_password','status','created_at','updated_at'], userRows),
+    ...insertMany(db, 'semester_students', ['id','semester_id','student_id','student_no_snapshot','name_snapshot','created_at'], memberRows),
+    ...insertMany(db, 'audit_logs', ['id','entity_type','entity_id','semester_id','student_id','action','before_data','after_data','operator_id','operator_name_snapshot','operation_reason','operated_at','request_id'], logs)
+  ];
+  if (statements.length) await db.batch(statements);
+  return json({ added: memberRows.length, count: members.length + memberRows.length, credentials });
+}
+async function manageUser(db, actor, id, data) {
+  if(data.action==='role'){if(!canManageCadres(actor))fail(403,'仅班长或副班长可以管理班委');}else admin(actor);
+  const target = await first(db, 'SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id WHERE u.id=?', [id]);
+  if (!target) fail(404, '账号不存在');
+  if(actor.role!=='admin'&&(target.id===actor.id||target.role==='admin'||target.role==='cadre'&&target.office_name==='副班长'))fail(403,'班长和副班长职位由班长任免');
+  const t = now();
+  let explanation;
+  if(data.action!=='role') explanation=clean(data.explanation,'操作原因',500);
+  const statements = []; let result = { saved: true }, after;
+  const before = { role: target.role,officeName:target.office_name||'', status: target.status, name: target.name };
+  if (data.action === 'reset') {
+    const pw = initialPassword();
+    statements.push(stmt(db, 'UPDATE users SET password_hash=?,must_change_password=1,failed_attempts=0,locked_until=NULL,updated_at=? WHERE id=?', [await hashPassword(pw), t, id]));
+    result.password = pw; after = { passwordReset: true, mustChangePassword: true };
+  } else if (data.action === 'role') {
+    if (!['cadre','student'].includes(data.role) || target.role === 'admin') fail(400, '管理员身份固定，只能设置班干部或学生');
+    const officeName=data.role==='cadre'?(data.officeName??target.office_name):'';
+    if(data.role==='cadre'&&!OFFICES.includes(officeName))fail(400,'请选择班委职位');
+    if(actor.role!=='admin'&&officeName==='副班长')fail(403,'副班长职位由班长任免');
+    explanation=data.role==='student'?'取消班委':target.role==='cadre'?'调整班委职位':'设置班委';
+    statements.push(stmt(db, 'UPDATE users SET role=?,office_name=?,updated_at=? WHERE id=?', [data.role,officeName, t, id])); after = { role: data.role,officeName };
+  } else if (data.action === 'status') {
+    if (!['enabled','disabled'].includes(data.status) || target.role === 'admin') fail(400, '不能停用管理员账号');
+    statements.push(stmt(db, 'UPDATE users SET status=?,updated_at=? WHERE id=?', [data.status, t, id])); after = { status: data.status };
+  } else if (data.action === 'name') {
+    const name = clean(data.name, '姓名', 30);
+    statements.push(stmt(db, 'UPDATE students SET name=?,updated_at=? WHERE id=?', [name, t, target.student_id]));
+    statements.push(stmt(db, "UPDATE semester_students SET name_snapshot=? WHERE student_id=? AND semester_id IN (SELECT id FROM semesters WHERE status='current')", [name, target.student_id]));
+    after = { name };
+  } else fail(400, '未知账号操作');
+  if(data.action!=='role') statements.push(stmt(db,'UPDATE sessions SET revoked_at=? WHERE user_id=?',[t,id]));
+  statements.push(audit(db,actor,'user',id,data.action,before,after,explanation,target.student_id));
+  await db.batch(statements); return json(result);
+}
+export function validateReasons(rows) {
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 50) fail(400, '配置须包含1至50个事由');
+  const codes = new Set(), names = new Set();
+  return rows.map(r => {
+    const code = clean(r.code, '事由编号', 40), name = clean(r.name, '事由名称', 80);
+    if (!/^[a-z][a-z0-9_]*$/.test(code) || codes.has(code) || names.has(name)) fail(400, '事由编号或名称无效、重复');
+    codes.add(code); names.add(name);
+    if (typeof r.points !== 'number' || !Number.isFinite(r.points) || r.points === 0 || Math.abs(r.points) > 10000 || Math.abs(r.points * 10 - Math.round(r.points * 10)) > 1e-8) fail(400, '分值须为非零数字，最多1位小数，绝对值不超过10000');
+    if (typeof r.enabled !== 'boolean') fail(400, 'enabled必须为true或false');
+    return { code, name, points: r.points, enabled: r.enabled };
+  });
+}
+async function publishReasons(db, user, data) {
+  admin(user); const rows = validateReasons(data.reasons), explanation = clean(data.explanation, '发布原因', 500);
+  const old = await all(db, reasonQuery, []), t = now(), changes = [];
+  for (const previous of old) if (!rows.some(r => r.code === previous.reason_code)) fail(400, `请保留编号${previous.reason_code}，停用时将enabled改为false`);
+  for (const r of rows) {
+    const prev = old.find(p => p.reason_code === r.code);
+    if (prev && prev.name === r.name && prev.score_tenths === Math.round(r.points * 10) && !!prev.enabled === r.enabled) continue;
+    changes.push([uuid(), r.code, (prev?.version || 0) + 1, r.name, Math.round(r.points * 10), r.enabled ? 1 : 0, user.id, t]);
+  }
+  if (!changes.length) return json({ saved: 0 });
+  await db.batch([...insertMany(db, 'reason_versions', ['id','reason_code','version','name','score_tenths','enabled','published_by','published_at'], changes),
+    audit(db, user, 'standards', 'reasons', 'publish', old.map(r => ({ code: r.reason_code, name: r.name, points: r.score_tenths / 10, enabled: !!r.enabled })), rows, explanation)]);
+  return json({ saved: changes.length });
+}
+async function saveReason(db, user, data) {
+  admin(user);
+  const code=clean(data.code,'事由编号',40),explanation=clean(data.explanation,'调整说明',500);
+  const currentRows=await all(db,reasonQuery,[]),previous=currentRows.find(r=>r.reason_code===code);
+  if(!Number.isInteger(data.version)||data.version!==(previous?.version||0)) fail(409,'这条标准已经更新，请刷新后再编辑');
+  const value={code,name:data.name,points:data.points,enabled:data.enabled};
+  validateReasons([...currentRows.filter(r=>r.reason_code!==code).map(r=>({code:r.reason_code,name:r.name,points:r.score_tenths/10,enabled:!!r.enabled})),value]);
+  const checked=validateReasons([value])[0],score=Math.round(checked.points*10);
+  if(previous&&previous.name===checked.name&&previous.score_tenths===score&&!!previous.enabled===checked.enabled)return json({saved:0});
+  const id=uuid(),version=(previous?.version||0)+1,t=now();
+  await db.batch([
+    stmt(db,'INSERT INTO reason_versions VALUES (?,?,?,?,?,?,?,?)',[id,code,version,checked.name,score,checked.enabled?1:0,user.id,t]),
+    audit(db,user,'standards',code,'publish',previous?{code,name:previous.name,points:previous.score_tenths/10,enabled:!!previous.enabled,version:previous.version}:null,{...checked,version},explanation)
+  ]);
+  return json({saved:1,id,version},previous?200:201);
+}
+async function semesterAction(db, user, data) {
+  admin(user); const old = await current(db), explanation = clean(data.explanation, '操作原因', 500), t = now();
+  const start = date(data.startDate), end = date(data.endDate), name = clean(data.name, '学期名称', 80);
+  if (start > end) fail(400, '开始日期不能晚于结束日期');
+  if (data.action === 'update') {
+    const bounds = await first(db, `SELECT MIN(r.occurred_on) AS minDate,MAX(r.occurred_on) AS maxDate FROM score_records r
+      JOIN semester_students m ON m.id=r.semester_student_id WHERE m.semester_id=?`, [old.id]);
+    if ((bounds.minDate && start > bounds.minDate) || (bounds.maxDate && end < bounds.maxDate)) fail(409, '新日期范围不能排除已经存在的记录，包括作废记录');
+    const after = { name, start_date: start, end_date: end, calendar_note: String(data.note || '').slice(0, 1000) };
+    await db.batch([stmt(db, "UPDATE semesters SET name=?,start_date=?,end_date=?,calendar_note=?,updated_at=? WHERE id=? AND status='current'", [name, start, end, after.calendar_note, t, old.id]),
+      audit(db, user, 'semester', old.id, 'update', old, after, explanation, null, old.id)]);
+    return json({ saved: true });
+  }
+  if (data.action !== 'switch') fail(400, '未知学期操作');
+  if (start <= old.end_date) fail(400, '新学期开始日期须晚于当前学期结束日期');
+  const id = uuid();
+  await db.batch([
+    stmt(db, "UPDATE semesters SET status='archived',archived_at=?,updated_at=? WHERE id=? AND status='current'", [t, t, old.id]),
+    stmt(db, 'INSERT INTO semesters VALUES (?,?,?,?,?,?,?,?,?,?,?)', [id, name, start, end, 2900, 'current', String(data.note || '').slice(0, 1000), user.id, t, t, null]),
+    stmt(db, `INSERT INTO semester_students SELECT lower(hex(randomblob(16))),?,s.id,s.student_no,s.name,? FROM students s WHERE active=1`, [id, t]),
+    audit(db, user, 'semester', old.id, 'archive', old, { status: 'archived' }, explanation, null, old.id),
+    audit(db, user, 'semester', id, 'create', null, { name, start, end }, explanation, null, id)
+  ]);
+  return json({ saved: true, semesterId: id });
+}
+async function logs(db, user, params) {
+  admin(user); const wheres = [], args = [];
+  for (const [key, column] of [['operator','operator_id'],['student','student_id'],['semester','semester_id']]) {
+    if (params.get(key)) { wheres.push(key==='semester'?'(semester_id=? OR semester_id IS NULL)':column+'=?'); args.push(params.get(key)); }
+  }
+  if (params.get('from')) { wheres.push('operated_at>=?'); args.push(date(params.get('from')) + 'T00:00:00+08:00'); args[args.length-1] = new Date(args.at(-1)).toISOString(); }
+  if (params.get('to')) { const end = new Date(date(params.get('to')) + 'T00:00:00+08:00'); end.setUTCDate(end.getUTCDate()+1); wheres.push('operated_at<?'); args.push(end.toISOString()); }
+  const where = wheres.length ? ' WHERE ' + wheres.join(' AND ') : '';
+  const page = Math.max(1, Math.min(100000, Number(params.get('page')) || 1));
+  const logSource="(SELECT * FROM effective_audit_logs UNION ALL\n    SELECT id,'user' AS entity_type,target_id AS entity_id,NULL AS semester_id,\n      student_id,'role' AS action,before_data,after_data,advisor_id AS operator_id,\n      advisor_name AS operator_name_snapshot,operation_reason,operated_at,id AS request_id\n    FROM cadre_management_logs) AS audit_logs";
+  const count = await first(db, 'SELECT COUNT(*) AS n FROM '+logSource + where, args);
+  const rows = await all(db, `SELECT audit_logs.*,
+    CASE WHEN action='void' AND json_valid(after_data) THEN CASE
+      WHEN entity_type='attendance' THEN EXISTS (
+        SELECT 1 FROM attendance_records r WHERE r.id=audit_logs.entity_id
+          AND r.status='void' AND r.version=json_extract(audit_logs.after_data,'$.version')
+      )
+      WHEN entity_type='record' THEN EXISTS (
+        SELECT 1 FROM score_records r WHERE r.id=audit_logs.entity_id
+          AND r.status='void' AND r.version=json_extract(audit_logs.after_data,'$.version')
+          AND substr(r.submission_id,1,11)!='attendance:'
+      )
+      ELSE 0 END ELSE 0 END AS can_restore
+    FROM ${logSource}` + where + ' ORDER BY operated_at DESC,id LIMIT 100 OFFSET ?', [...args, (page - 1) * 100]);
+  return { rows, count: count.n, page };
+}
+
+const advisorCadres=createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,now,offices:OFFICES});
+const advisorAccess=createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword,verifyPassword,digest,sessionCookie,publicUser,passwordPolicy,body,now,hours,uuid,hex});
+const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason});
+const conductNotice=createConductNotice({first,all,fail,json,body,current,writeSemester,admin,audit,validDate});
+async function route(request, env) {
+  const url = new URL(request.url), path = url.pathname, method = request.method;
+  if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
+  if (!env.DB) fail(503, '尚未绑定D1数据库DB');
+  if (!['GET','POST'].includes(method)) fail(405, '不支持此请求方式');
+  if (method === 'POST') {
+    const origin = request.headers.get('origin');
+    if (origin !== url.origin || request.headers.get('x-conduct-request') !== '1') fail(403, '请求来源校验失败，请从系统页面操作');
+  }
+  if (path === '/api/status' && method === 'GET') return json({ initialized: !!(await first(env.DB, 'SELECT id FROM users LIMIT 1')) });
+  if (path === '/api/setup' && method === 'POST') return setup(request, env, await body(request));
+  if(path==='/api/login'&&method==='POST'){
+    const data=await body(request);
+    return await advisorAccess.login(request,env,data)||login(request,env,data);
+  }
+  const isSecondClass = /(?:^|;\s*)conduct_session=10002\./.test(request.headers.get('cookie') || '');
+  let db = isSecondClass ? env.DB_10002 : env.DB;
+  const authenticate = async () => {
+    const context=await advisorAccess.authenticate(request,env,url);
+    if(context){db=context.db;return context.user;}
+    if (!db) fail(401, '请先登录');
+    const user = await auth(request, db);
+    return {...user, classNumber: isSecondClass ? '10002' : '10001'};
+  };
+  if(path==='/api/bootstrap'&&method==='GET'){
+    let user;
+    try{user=await authenticate();}
+    catch(error){
+      if(!(error instanceof HttpError)||error.status!==401)throw error;
+      return json({initialized:!!(await first(env.DB,'SELECT id FROM users LIMIT 1')),user:null});
+    }
+    if(user.must_change_password)return json({initialized:true,user:publicUser(user)});
+    const semesters=await all(db,'SELECT * FROM semesters ORDER BY start_date DESC',[]);
+    const semester=semesters.find(s=>s.id===url.searchParams.get('semester'))||semesters.find(s=>s.status==='current')||semesters[0];
+    const initial=semester?await summary(db,user,semester.id,semester):null;
+    return json({initialized:true,user:publicUser(user),semesters,initial});
+  }
+  const user = await authenticate();
+  if(user.role==='advisor'&&method==='POST'&&['/api/logout','/api/password'].includes(path)){
+    return advisorAccess.ownAction(request,env,user,path);
+  }
+  if (path === '/api/me' && method === 'GET') return json({ user: publicUser(user) });
+  if (path === '/api/logout' && method === 'POST') {
+    await stmt(db, 'UPDATE sessions SET revoked_at=? WHERE id=?', [now(), user.session_id]).run();
+    return json({ saved: true }, 200, { 'Set-Cookie': sessionCookie('', request, true) });
+  }
+  if (path === '/api/password' && method === 'POST') {
+    const data = await body(request), password = passwordPolicy(data.newPassword);
+    if (!(await verifyPassword(String(data.oldPassword || ''), user.password_hash))) fail(400, '原密码不正确');
+    if (await verifyPassword(password, user.password_hash)) fail(400, '新密码不能与原密码相同');
+    const token=(isSecondClass?'10002.':'')+hex(crypto.getRandomValues(new Uint8Array(32))),t=now();
+    await db.batch([
+      stmt(db, 'UPDATE users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?', [await hashPassword(password), t, user.id]),
+      stmt(db, 'UPDATE sessions SET revoked_at=? WHERE user_id=?', [t, user.id]),
+      stmt(db, 'INSERT INTO sessions VALUES (?,?,?,?,?,NULL)', [uuid(),user.id,await digest(token),t,hours(12)]),
+      audit(db, user, 'user', user.id, 'password_change', null, { passwordChanged: true }, '本人修改密码', user.student_id)
+    ]);
+    return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
+  }
+  if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
+  advisorAccess.authorize(request,user,path);
+  if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
+    return advisorCadres({request,db,user,path,url});
+  }
+  if(path==='/api/conduct-notice')return conductNotice(request,db,user,url);
+  if(path==='/api/cadres'&&method==='GET'){
+    if(!canManageCadres(user))fail(403,'仅班长或副班长可以管理班委');
+    return json({rows:await all(db,'SELECT u.id,u.student_id,u.role,u.office_name,u.status,s.student_no,s.name FROM users u JOIN students s ON s.id=u.student_id ORDER BY s.student_no',[])});
+  }
+  if(path==='/api/class-report'&&method==='POST'){
+    const data=await body(request);
+    if(user.role==='advisor'){
+      if(data.format!=='xlsx')fail(403,'导员账号仅可导出Excel表格');
+    }else admin(user);
+    if(!['xlsx','pdf'].includes(data.format))fail(400,'请选择Excel或PDF');
+    if(!env.CLASS_REPORT)fail(503,'当前服务未配置原表模板导出');
+    const semester=await current(db,clean(data.semesterId,'学期ID',80));
+    const snapshot=await db.batch([
+      stmt(db,'SELECT student_id,student_no_snapshot AS student_no,name_snapshot AS name FROM semester_students WHERE semester_id=? ORDER BY student_no_snapshot',[semester.id]),
+      stmt(db,"SELECT r.*,m.student_id FROM attendance_records r JOIN semester_students m ON m.id=r.semester_student_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id",[semester.id]),
+      stmt(db,"SELECT r.*,m.student_id,v.name AS reason_name FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id",[semester.id]),
+      stmt(db,'SELECT c.*,m.student_id FROM attendance_count_imports c JOIN semester_students m ON m.id=c.semester_student_id WHERE m.semester_id=?',[semester.id])
+    ]);
+    let bytes;try{bytes=await env.CLASS_REPORT({format:data.format,classNumber:classNumber(user),semester,students:snapshot[0].results,attendance:snapshot[1].results,scores:snapshot[2].results,attendanceCounts:snapshot[3].results});}
+    catch(error){fail(503,error.message||'原表导出未完成，请重试');}
+    if(user.role==='advisor')await advisorAccess.recordExport(env,user,semester.id);
+    else await audit(db,user,'export',uuid(),'export',null,{kind:'original-template',format:data.format,semester:semester.id},'按原表导出考勤操行分记录',null,semester.id).run();
+    const name=encodeURIComponent(`软件技术${classNumber(user)}班考勤操行分记录表-${semester.name}.${data.format}`);
+    return new Response(bytes,{headers:{'Content-Type':data.format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/json; charset=utf-8','Content-Disposition':`attachment; filename*=UTF-8''${name}`,'Cache-Control':'no-store'}});
+  }
+  if (path==='/api/attendance'||path.startsWith('/api/attendance/'))return attendanceRoutes({request,db,user,path,url});
+  if (path === '/api/semesters' && method === 'GET') return json({ rows: await all(db, 'SELECT * FROM semesters ORDER BY start_date DESC', []) });
+  if (path === '/api/reasons' && method === 'GET') {
+    if (url.searchParams.get('history')==='1') { admin(user); return json({ rows: await all(db, 'SELECT * FROM reason_versions ORDER BY reason_code,version DESC', []) }); }
+    return json({ rows: await all(db, reasonQuery, []) });
+  }
+  if (path === '/api/summary' && method === 'GET') return json(await summary(db, user, url.searchParams.get('semester')));
+  if (path === '/api/records' && method === 'GET') return json(await records(db, user, url.searchParams));
+  if (path === '/api/records' && method === 'POST') return addRecords(db, user, await body(request));
+  if (path.startsWith('/api/records/') && method === 'POST') return changeRecord(db, user, path.split('/')[3], await body(request));
+  if (path === '/api/roster' && method === 'POST') return importRoster(db, user, await body(request));
+  if (path === '/api/users' && method === 'GET') {
+    admin(user); return json({ rows: await all(db, 'SELECT u.id,u.student_id,u.role,u.office_name,u.status,u.must_change_password,u.last_login_at,s.student_no,s.name FROM users u JOIN students s ON s.id=u.student_id ORDER BY s.student_no', []) });
+  }
+  if (path.startsWith('/api/users/') && method === 'POST') return manageUser(db, user, path.split('/')[3], await body(request));
+  if (path === '/api/reasons' && method === 'POST') return publishReasons(db, user, await body(request));
+  if (path === '/api/reasons/item' && method === 'POST') return saveReason(db, user, await body(request));
+  if (path === '/api/semesters' && method === 'POST') return semesterAction(db, user, await body(request));
+  if (path === '/api/logs' && method === 'GET') return json(await logs(db, user, url.searchParams));
+  if (path === '/api/export-log' && method === 'POST') {
+    admin(user); const data = await body(request);
+    await audit(db, user, 'export', uuid(), 'export', null, { kind: clean(data.kind, '导出类型', 30), filters: data.filters || {} }, '管理员导出').run(); return json({ saved: true });
+  }
+  if (path === '/api/backup' && method === 'POST') {
+    admin(user);
+    const tables = ['students','users','semesters','semester_students','reason_versions','score_records','attendance_records','audit_logs'];
+    const hasAdvisors=await first(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='advisor_accounts'",[]);
+    const includeAdvisors=hasAdvisors&&await first(db,'SELECT id FROM advisor_accounts LIMIT 1',[]);
+    const hasCadreLogs=await first(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='cadre_management_logs'",[]);
+    const includeCadreLogs=hasCadreLogs&&await first(db,'SELECT id FROM cadre_management_logs LIMIT 1',[]);
+    const includeRecordOperators=await first(db,'SELECT entity_id FROM advisor_record_operators LIMIT 1',[]);
+    const includeCountImports=await first(db,'SELECT id FROM attendance_count_imports LIMIT 1',[]);
+    const version=includeCountImports?10:includeRecordOperators?9:includeCadreLogs?8:includeAdvisors?7:6;
+    if(includeAdvisors)tables.push('advisor_accounts','advisor_classes','advisor_audit_logs');
+    if(includeCadreLogs)tables.push('cadre_management_logs');
+    if(includeRecordOperators)tables.push('advisor_record_operators');
+    if(includeCountImports)tables.push('attendance_count_imports');
+    await audit(db,user,'backup',uuid(),'backup',null,{version},'下载完整备份').run();
+    // Sessions expire on restore. Advisor accounts and class grants remain together.
+    const results = await db.batch(tables.map(name => stmt(db, 'SELECT * FROM '+name)));
+    const payload = { format: 'class-10001-backup', version, exportedAt: now(), tables: Object.fromEntries(tables.map((name,i) => [name, results[i].results])) };
+    const serialized = JSON.stringify(payload);
+    return json({ ...payload, sha256: await digest(serialized) });
+  }
+  fail(404, '接口不存在');
+}
+
+function security(response, request) {
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'same-origin');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  if (new URL(request.url).protocol === 'https:') headers.set('Strict-Transport-Security', 'max-age=31536000');
+  if (new URL(request.url).pathname.startsWith('/api/')) headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, { status: response.status, headers });
+}
+export default {
+  async fetch(request, env) {
+    let response;
+    try { response = await route(request, env); }
+    catch (e) {
+      if (e instanceof HttpError) response = json({ error: e.message, ...e.extra }, e.status);
+      else {
+        const text = String(e?.message || e);
+        const known = [
+          ['STALE_CADRE',409,'班干职位已被更新，请刷新后重新设置',{}],
+          ['STALE_ATTENDANCE',409,'考勤已被他人修改，请刷新后重试',{}],
+          ['STALE_RECORD',409,'记录已被他人修改，请刷新后重试',{}],
+          ['ATTENDANCE_DUPLICATE',409,'已有相同考勤，请核对后确认继续',{code:'ATTENDANCE_DUPLICATE'}],
+          ['INVALID_ATTENDANCE',400,'考勤内容或时间说明无效，请检查后重试',{}],
+          ['DUPLICATE',409,'已有相同事项，请核对后确认继续', {code:'DUPLICATE'}],
+          ['STANDARD_CHANGED',409,'分值标准已更新，请刷新并重新选择事由',{}],
+          ['SEMESTER_OR_DATE',409,'学期已归档或日期不在当前学期范围内',{}],
+          ['SEMESTER_ARCHIVED',409,'旧学期已归档，只能查看',{}],
+          ['FORBIDDEN',403,'账号权限已变更，请重新登录',{}],
+          ['ROSTER_FULL',409,'本学期名单已经达到47人，请刷新核对',{}],
+          ['UNIQUE constraint',409,'数据已被其他操作更新或已存在，请刷新后重试',{}],
+          ['no such table',503,'数据库尚未初始化，请先执行schema.sql',{}]
+        ].find(([key]) => text.includes(key));
+        response = known ? json({ error: known[2], ...known[3] }, known[1]) : json({ error: '保存或读取失败，数据未确认保存，请稍后重试', code:'SERVER_ERROR' }, 500);
+      }
+    }
+    return security(response, request);
+  }
+};
