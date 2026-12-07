@@ -1,0 +1,250 @@
+import {strict as assert} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
+import {onRequest} from '../functions/api/[[path]].js';
+import {digest} from '../src/worker.js';
+import {fixture,password,serve} from './fixture.mjs';
+
+const origin='https://fixture.example';
+const agent='/api/agent/v1';
+const day='2026-10-12';
+const run=promisify(execFile);
+
+function client(env){
+  return async (path,{cookie,token,data,status=200}={})=>{
+    const response=await onRequest({env,request:new Request(origin+path,{
+      method:data===undefined?'GET':'POST',
+      headers:{...(cookie?{Cookie:cookie,Origin:origin,'X-Conduct-Request':'1'}:{}),
+        ...(token?{Authorization:'Bearer '+token}:{}),
+        ...(data!==undefined?{'Content-Type':'application/json'}:{})},
+      body:data===undefined?undefined:JSON.stringify(data)
+    })});
+    const value=await response.json();
+    assert.equal(response.status,status,JSON.stringify(value));
+    return {value,response};
+  };
+}
+async function login(call,studentNo){
+  const {response}=await call('/api/login',{cookie:'logged_out=1',data:{studentNo,password}});
+  return response.headers.get('set-cookie').split(';')[0];
+}
+async function issue(call,cookie,scope='write',params=''){
+  const {value}=await call('/api/agent-tokens'+params,{cookie,status:201,data:{action:'issue',label:'本地验收',scope,days:7}});
+  return value;
+}
+const late={type:'attendance',action:'create',memberId:'Acurrent-alpha',date:day,kind:'late',timeText:'上午第一大节',deductionPoints:2};
+const leave={type:'attendance',action:'create',memberId:'Acurrent-beta',date:day,kind:'leave',periods:[3,4],reason:'测试请假'};
+const manual={type:'score',action:'create',memberId:'Acurrent-beta',date:day,reason:'测试活动',points:5,source:'虚构活动'};
+const operations=(...items)=>({semesterId:'Acurrent',operations:items});
+
+test('班委、学生和导员的查询范围与原网页一致，归档汇总没有被算入日期段',async t=>{
+  const state=await fixture({upgrade:true});t.after(()=>state.close());
+  const call=client(state.env);
+  const cadre=await login(call,'A002'),student=await login(call,'A003'),second=await login(call,'B002');
+  const first=await issue(call,cadre,'read'),own=await issue(call,student,'read'),other=await issue(call,second,'read');
+  assert(!JSON.stringify((await call('/api/agent-tokens',{cookie:cadre})).value).includes(first.token));
+  const stored=state.env.DB.sqlite.prepare('SELECT token_hash FROM agent_tokens WHERE id=?').get(first.id);
+  assert.equal(stored.token_hash,await digest(first.token));
+  assert.equal((await call(agent+'/context',{token:first.token})).value.classNumber,'10001');
+  assert.equal((await call(agent+'/context',{token:other.token})).value.classNumber,'10002');
+  await call(agent+'/students?class=10002',{token:first.token,status:403});
+  await call(agent+'/students',{cookie:cadre,status:401});
+  const everyone=(await call(agent+'/students',{token:first.token})).value.rows;
+  assert.equal(everyone.length,5);
+  const query=new URLSearchParams();
+  query.append('student','测试甲');
+  query.append('student','A004');
+  const multiple=(await call(agent+'/students?'+query,{token:first.token})).value.rows;
+  assert.deepEqual(multiple.map(r=>r.student_no),['A003','A004','A005']);
+  assert.deepEqual((await call(agent+'/students?'+query,{token:own.token})).value.rows.map(r=>r.student_no),['A003']);
+  assert.deepEqual((await call(agent+'/scores?student=A004',{token:own.token})).value.summary,[]);
+  const ownScores=(await call(agent+'/scores',{token:own.token})).value;
+  assert.deepEqual(ownScores.summary.map(r=>[r.student_no,r.total]),[['A003',2900]]);
+  const all=(await call(agent+'/attendance',{token:first.token})).value;
+  assert.deepEqual(all,(await call('/api/attendance',{cookie:cadre})).value);
+  assert.deepEqual(all.totals,[{kind:'absent',records:2}]);
+  assert.equal(all.count,0);
+  const dated=(await call(agent+'/attendance?date='+day,{token:first.token})).value;
+  assert.deepEqual(dated.totals,[]);
+  const past=(await call(agent+'/attendance?semester=Apast',{token:first.token})).value;
+  assert.deepEqual(past.totals,[{kind:'late',records:3}]);
+  assert.deepEqual((await call(agent+'/semesters',{token:first.token})).value.rows.map(r=>r.status),['current','archived']);
+  await call(agent+'/attendance?date=2026-02-30',{token:first.token,status:400});
+  await call(agent+'/attendance?kind=all',{token:first.token,status:400});
+  await call(agent+'/attendance?student=A003&from=2026-10-13&to='+day,{token:first.token,status:400});
+
+  const advisor=await login(call,'T-ADVISOR');
+  const delegated=await issue(call,advisor,'write','?class=10002');
+  assert.equal((await call(agent+'/context',{token:delegated.token})).value.classNumber,'10002');
+  const delegateData={semesterId:'Bcurrent',operations:[{...late,memberId:'Bcurrent-alpha'}]};
+  const {value:delegatedPreview}=await call(agent+'/preview',{token:delegated.token,status:201,data:delegateData});
+  const {value:delegatedReceipt}=await call(agent+'/commit',{token:delegated.token,data:{previewId:delegatedPreview.previewId,confirmed:true}});
+  const delegatedId=delegatedReceipt.rows[0].id;
+  const {value:delegatedHistory}=await call('/api/attendance/'+delegatedId+'/history?class=10002',{cookie:advisor});
+  assert.equal(delegatedHistory.rows[0].operator_name_snapshot,'测试导员');
+  await call(agent+'/preview',{token:delegated.token,status:403,data:{semesterId:'Bcurrent',operations:[
+    {type:'attendance',action:'void',id:delegatedId,version:1,explanation:'验收导员权限'}
+  ]}});
+  const {value:revokedPreview}=await call(agent+'/preview',{token:delegated.token,status:201,data:{semesterId:'Bcurrent',operations:[
+    {...leave,memberId:'Bcurrent-beta'}
+  ]}});
+  state.env.DB.sqlite.prepare("DELETE FROM advisor_classes WHERE advisor_id='advisor' AND class_number='10002'").run();
+  await call(agent+'/context',{token:delegated.token,status:401});
+  await call(agent+'/commit',{token:delegated.token,status:401,data:{previewId:revokedPreview.previewId,confirmed:true}});
+});
+
+test('原网页登录和登记、Agent 批量登记、更正、作废、计分与审计共用一套记录',async t=>{
+  const state=await fixture();t.after(()=>state.close());
+  const call=client(state.env);
+  const admin=await login(call,'A001'),cadre=await login(call,'A002');
+  const {token}=await issue(call,cadre);
+  const webData={semesterId:'Acurrent',memberIds:['Acurrent-alpha'],date:day,kind:'late',timeText:'网页第三节',deductionPoints:2,submissionId:'web-test'};
+  await call('/api/attendance',{cookie:cadre,status:201,data:webData});
+  assert.equal((await call('/api/attendance',{cookie:cadre,data:webData})).value.alreadySaved,true);
+  const webScore={semesterId:'Acurrent',memberIds:['Acurrent-beta'],date:day,reason:'网页活动',points:3,submissionId:'web-score'};
+  await call('/api/records',{cookie:cadre,status:201,data:webScore});
+  assert.equal((await call('/api/records',{cookie:cadre,data:webScore})).value.alreadySaved,true);
+
+  const before=(await call('/api/summary',{cookie:cadre})).value;
+  const p=(await call(agent+'/preview',{token,status:201,data:operations(late,leave,manual)})).value;
+  assert.deepEqual(p.rows.map(r=>[r.student.student_no,r.after.timeText??null,r.deltaTenths]),[
+    ['A003','上午第一大节',-20],['A004','第3、4节',0],['A004',null,50]
+  ]);
+  assert.deepEqual((await call('/api/summary',{cookie:cadre})).value,before);
+  const unconfirmed=(await call(agent+'/commit',{token,status:400,data:{previewId:p.previewId,confirmed:false}})).value;
+  assert.equal(unconfirmed.code,'CONFIRMATION_REQUIRED');
+  assert.deepEqual((await call('/api/summary',{cookie:cadre})).value,before);
+  const commit={token,data:{previewId:p.previewId,confirmed:true}};
+  const [first,retry]=await Promise.all([call(agent+'/commit',commit),call(agent+'/commit',commit)]);
+  assert.deepEqual(first.value,retry.value);
+  assert.equal(first.value.saved,3);
+  const [lateResult,leaveResult,scoreResult]=first.value.rows;
+  assert(lateResult.scoreId);
+  assert.equal(leaveResult.scoreId,null);
+  const agentAttendance=(await call(agent+'/attendance?student=A003&date='+day+'&kind=late&status=valid',{token})).value;
+  const webAttendance=(await call(`/api/attendance?student=Aalpha&from=${day}&to=${day}&kind=late&status=valid`,{cookie:cadre})).value;
+  assert.deepEqual(agentAttendance,webAttendance);
+  assert.equal(agentAttendance.count,2);
+  const {value:scores}=await call(agent+'/scores?student=A004',{token});
+  const {value:webDetails}=await call('/api/records?student=Abeta',{cookie:cadre});
+  assert.deepEqual(scores.rows,webDetails.rows);
+  assert.equal(scores.summary[0].total,2980);
+
+  const submit=async (...changes)=>{
+    const {value:planned}=await call(agent+'/preview',{token,status:201,data:operations(...changes)});
+    return (await call(agent+'/commit',{token,data:{previewId:planned.previewId,confirmed:true}})).value;
+  };
+  const updateLate={type:'attendance',action:'update',id:lateResult.id,version:1,date:day,kind:'absent',timeText:'下午一大节',deductionPoints:4,explanation:'核实为旷课'};
+  const updateScore={type:'score',action:'update',id:scoreResult.id,version:1,date:day,reason:'测试活动核实',points:6,explanation:'复核分值'};
+  await submit(updateLate,updateScore);
+  const updated=(await call(agent+'/scores',{token})).value.rows.find(r=>r.id===lateResult.scoreId);
+  assert.equal(updated.score_tenths,-40);
+  assert.equal(updated.reason_name,'旷课');
+  await call(agent+'/preview',{token,status:409,data:operations(updateLate)});
+  await call(agent+'/preview',{token,status:409,data:operations({...updateScore,id:lateResult.scoreId,version:2})});
+  const voidLate={type:'attendance',action:'void',id:lateResult.id,version:2,explanation:'记录作废核验'};
+  const voidScore={type:'score',action:'void',id:scoreResult.id,version:2,explanation:'加分作废核验'};
+  await submit(voidLate,voidScore);
+  const final=(await call(agent+'/scores?status=void',{token})).value;
+  assert.equal(final.rows.find(r=>r.id===lateResult.scoreId).status,'void');
+  assert.equal(final.rows.find(r=>r.id===scoreResult.id).status,'void');
+  assert.equal(final.summary.find(r=>r.student_no==='A003').total,2880);
+  assert.equal(final.summary.find(r=>r.student_no==='A004').total,2930);
+  const history=(await call('/api/attendance/'+lateResult.id+'/history',{cookie:cadre})).value.rows;
+  assert.deepEqual(history.map(r=>r.action),['create','update','void']);
+  assert.equal(JSON.parse(history[1].before_data).kind,'late');
+  assert.equal(JSON.parse(history[1].after_data).deductionPoints,4);
+  assert.equal(history[1].operation_reason,'核实为旷课');
+  assert.equal(history[1].operator_name_snapshot,'测试班委');
+  assert(Number.isFinite(Date.parse(history[1].operated_at)));
+  const scoreAudit=(await call('/api/logs?student=Abeta',{cookie:admin})).value.rows.find(r=>r.entity_id===scoreResult.id&&r.action==='void');
+  assert.equal(scoreAudit.operation_reason,'加分作废核验');
+  assert.equal(scoreAudit.operator_id,'Acadre-user');
+  assert.equal(JSON.parse(scoreAudit.before_data).status,'valid');
+  assert.equal(JSON.parse(scoreAudit.after_data).status,'void');
+
+  await call('/api/semesters',{cookie:admin,data:{action:'switch',name:'测试下一学期',startDate:'2027-02-01',endDate:'2027-07-31',explanation:'归档验收'}});
+  assert.equal((await call(agent+'/attendance?semester=Acurrent',{token})).value.rows.length,3);
+  await call(agent+'/preview',{token,status:409,data:operations(late)});
+  assert.deepEqual((await call(agent+'/commit',commit)).value,first.value);
+});
+
+test('无效行拒绝整批，事务中途失败回滚正式记录、分数、审计与回执',async t=>{
+  const state=await fixture();t.after(()=>state.close());
+  const call=client(state.env),cookie=await login(call,'A002'),{token}=await issue(call,cookie);
+  const sqlite=state.env.DB.sqlite;
+  const counts=()=>['attendance_records','score_records','audit_logs','agent_receipts'].map(table=>sqlite.prepare('SELECT COUNT(*) AS n FROM '+table).get().n);
+  const original=counts();
+  const invalid=(await call(agent+'/preview',{token,status:400,data:operations(late,{...leave,memberId:'Bcurrent-beta'})})).value;
+  assert.equal(invalid.row,2);
+  assert.deepEqual(counts(),original);
+  const duplicate=(await call(agent+'/preview',{token,status:409,data:operations(late,late)})).value;
+  assert.equal(duplicate.code,'BATCH_DUPLICATE');
+  assert.deepEqual(counts(),original);
+
+  const {value:planned}=await call(agent+'/preview',{token,status:201,data:operations(late,leave)});
+  sqlite.exec("CREATE TRIGGER test_rollback BEFORE INSERT ON attendance_records WHEN NEW.kind='leave' BEGIN SELECT RAISE(ABORT,'TEST_ROLLBACK'); END");
+  const data={previewId:planned.previewId,confirmed:true};
+  await call(agent+'/commit',{token,data,status:500});
+  assert.deepEqual(counts(),original);
+  sqlite.exec('DROP TRIGGER test_rollback');
+  assert.equal((await call(agent+'/commit',{token,data})).value.saved,2);
+  assert.deepEqual(counts(),[2,1,3,1]);
+});
+
+test('过期、撤销、跨令牌提交和账号降级被拒绝，旧预览不能覆盖网页修改',async t=>{
+  const state=await fixture();t.after(()=>state.close());
+  const call=client(state.env),cadre=await login(call,'A002'),student=await login(call,'A003');
+  const write=await issue(call,cadre),read=await issue(call,cadre,'read'),alternate=await issue(call,cadre);
+  const sqlite=state.env.DB.sqlite;
+  await call('/api/agent-tokens',{cookie:student,status:403,data:{action:'issue',label:'测试',scope:'write',days:1}});
+  await call('/api/agent-tokens',{cookie:student,status:404,data:{action:'revoke',id:write.id}});
+  await call('/api/agent-tokens',{token:write.token,status:403,data:{action:'issue',label:'测试',scope:'write',days:1}});
+  await call(agent+'/preview',{token:read.token,status:403,data:operations(late)});
+  const token=write.token;
+  const {value:p}=await call(agent+'/preview',{token,status:201,data:operations(late)});
+  const confirmation={previewId:p.previewId,confirmed:true};
+  await call(agent+'/commit',{token:alternate.token,status:404,data:confirmation});
+  sqlite.prepare("UPDATE users SET role='student',office_name='' WHERE id='Acadre-user'").run();
+  await call(agent+'/commit',{token,status:403,data:confirmation});
+  sqlite.prepare("UPDATE users SET role='cadre',office_name='学习委员' WHERE id='Acadre-user'").run();
+  const {value:result}=await call(agent+'/commit',{token,data:confirmation});
+  const id=result.rows[0].id;
+  const edit={type:'attendance',action:'update',id,version:1,date:day,kind:'late',timeText:'待确认的新时间',deductionPoints:2,explanation:'准备更正'};
+  const {value:stale}=await call(agent+'/preview',{token,status:201,data:operations(edit)});
+  await call('/api/attendance/'+id,{cookie:cadre,data:{...edit,timeText:'网页先更新'}});
+  await call(agent+'/commit',{token,status:409,data:{previewId:stale.previewId,confirmed:true}});
+
+  const {value:expiring}=await call(agent+'/preview',{token,status:201,data:operations(leave)});
+  sqlite.prepare("UPDATE agent_previews SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?").run(expiring.previewId);
+  assert.equal((await call(agent+'/commit',{token,status:409,data:{previewId:expiring.previewId,confirmed:true}})).value.code,'PREVIEW_EXPIRED');
+  sqlite.prepare("UPDATE agent_tokens SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?").run(read.id);
+  await call(agent+'/students',{token:read.token,status:401});
+  await call('/api/agent-tokens',{cookie:cadre,data:{action:'revoke',id:write.id}});
+  await call(agent+'/commit',{token,status:401,data:confirmation});
+  await call('/api/password',{cookie:cadre,data:{oldPassword:password,newPassword:'Fictional-New-2026'}});
+  await call(agent+'/students',{token:alternate.token,status:401});
+});
+
+test('Node CLI 通过 HTTP 查询、预览和确认，并返回稳定的回执',async t=>{
+  const server=await serve();t.after(()=>server.close());
+  const call=client(server.env),cookie=await login(call,'A002'),issued=await issue(call,cookie);
+  const script=fileURLToPath(new URL('../tools/agent.mjs',import.meta.url));
+  const env={...process.env,CONDUCT_AGENT_URL:server.url,CONDUCT_AGENT_TOKEN:issued.token};
+  async function cli(args,input=''){
+    const running=run(process.execPath,[script,...args],{env,timeout:15000});
+    running.child.stdin.end(input);
+    return JSON.parse((await running).stdout);
+  }
+  const roster=await cli(['students','--student','A003','--student','A004']);
+  assert.equal(roster.rows.length,2);
+  const {previewId}=await cli(['preview','--file','-'],JSON.stringify(operations(late,leave)));
+  await assert.rejects(cli(['commit','--preview',previewId]),error=>error.code===1&&error.stderr.includes('--confirm'));
+  assert.equal((await call('/api/attendance',{cookie})).value.count,0);
+  const committed=await cli(['commit','--preview',previewId,'--confirm']);
+  assert.equal(committed.saved,2);
+  assert.deepEqual(await cli(['commit','--preview',previewId,'--confirm']),committed);
+  assert.equal((await call('/api/attendance',{cookie})).value.count,2);
+});

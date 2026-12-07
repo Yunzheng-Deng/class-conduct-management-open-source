@@ -82,5 +82,10 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
     const action=JSON.stringify({action:'export_xlsx',classNumber:user.classNumber,semesterId});
     await stmt(store(env),'INSERT INTO advisor_audit_logs VALUES (?,?,?,?)',[uuid(),user.id,action,now()]).run();
   }
-  return {login,authenticate,ownAction,authorize,recordExport};
+  async function agentAccount(env,id,classNumber){
+    const account=await first(store(env),`SELECT a.* FROM advisor_accounts a JOIN advisor_classes c ON c.advisor_id=a.id
+      WHERE a.id=? AND c.class_number=? AND a.status='enabled'`,[id,classNumber]);
+    return account&&profile(account,[classNumber],classNumber);
+  }
+  return {login,authenticate,ownAction,authorize,recordExport,agentAccount};
 }

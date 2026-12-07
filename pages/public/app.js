@@ -7,6 +7,7 @@ import {createPersonalPage} from './personal.js';
 import {recordDateFields,bindRecordDate} from './record-date.js';
 import {OFFICES,roleTitle,canManageCadres} from './roles.js';
 import {createAttendancePage} from './attendance.js';
+import {openAgentTokens} from './agent-tokens.js';
 import {createTemplateExport} from './template-export.js';
 import {lastStudentNo,rememberStudentNo,rememberLogin,loadRememberedLogin,forgetPassword,updateRememberedLogin} from './login-memory.js';
 import { download, xlsx, pdf } from './export.js';
@@ -524,7 +525,13 @@ function passwordForm(root){
     finally{if(form.isConnected){controls.forEach(i=>i.disabled=false);form.removeAttribute('aria-busy');button.textContent='保存新密码';}}
   };
 }
-function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><button id="logout" class="danger">退出登录</button>`;passwordForm($('#password-root'));$('#logout').onclick=e=>logoutAccount(e.currentTarget);}
+function renderSettings(){
+  $('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div>
+    <div class="actions"><button id="agent-tokens" type="button">接入令牌</button><button id="logout" type="button" class="danger">退出登录</button></div>`;
+  passwordForm($('#password-root'));
+  $('#agent-tokens').onclick=()=>openAgentTokens({user:state.user,api,esc,dateTime,openDialog,busy,toast});
+  $('#logout').onclick=e=>logoutAccount(e.currentTarget);
+}
 function offlineState(){$('#offline').hidden=true;}window.addEventListener('online',offlineState);window.addEventListener('offline',offlineState);offlineState();
 let roleCheckPending=false;
 async function refreshRole(){
