@@ -20,7 +20,7 @@
 4. 只有需要导员账号时才配置 advisor_accounts 和 advisor_classes。对照 schema.sql 将导员放在主班数据库，用 src/worker.js 的 hashPassword 函数生成密码摘要，再按需授予班级访问权限。
 5. Excel 导出使用空白通用模板，按学号顺序填充本学期名单。模板容量为每班 47 人。
 
-Pages 支持带个人令牌的 [Agent JSON API 和 Node.js 命令行](pages/AGENT_API.md)。已有 D1 数据库更新前请在每个班库执行 `pages/agent-api-schema.sql`。
+Pages 的 [Agent JSON API 和 Node.js 命令行](pages/AGENT_API.md)仅可查询主班级。已有部署如还未初始化令牌表，只需在主班级数据库执行 `pages/agent-api-schema.sql`。
 
 ## 许可证
 

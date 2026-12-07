@@ -1,5 +1,5 @@
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
-import {createAgentRoutes} from './agent.js';
+import {agentClassNumber,createAgentRoutes} from './agent.js';
 import {createAdvisorCadres} from './advisor-cadres.js';
 import {createAdvisorAccess} from './advisor.js';
 import {recordDateOrder} from './record-order.js';
@@ -119,7 +119,7 @@ const classNumber = u => u.classNumber || '10001';
 const publicUser = u => ({
   id:u.id,studentId:u.student_id,name:u.name,studentNo:u.student_no,role:u.role,
   officeName:u.office_name||'',roleTitle:roleTitle(u),mustChangePassword:!!u.must_change_password,
-  classNumber:u.classNumber||'10001',
+  classNumber:classNumber(u),agentAvailable:classNumber(u)===agentClassNumber&&!u.must_change_password,
   ...(u.role==='advisor'?{classes:u.classes}: {})
 });
 const reasonQuery = `SELECT r.* FROM reason_versions r WHERE r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) ORDER BY r.reason_code`;
@@ -499,9 +499,8 @@ const advisorAccess=createAdvisorAccess({first,all,stmt,fail,json,clean,hashPass
 const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter});
 const conductNotice=createConductNotice({first,all,fail,json,body,current,writeSemester,admin,audit,validDate});
 const agent=createAgentRoutes({
-  stmt,first,all,fail,json,clean,date,body,digest,now,hours,uuid,hex,current,writeSemester,
-  publicUser,semesterRows,roster,summary,records,attendance:attendanceRoutes,
-  prepareAddRecords,prepareChangeRecord,recordWriter,staff,advisorAccount:advisorAccess.agentAccount
+  stmt,first,all,fail,json,clean,date,body,digest,now,hours,uuid,hex,current,
+  publicUser,semesterRows,roster,summary,records,attendance:attendanceRoutes,advisorAccount:advisorAccess.agentAccount
 });
 async function route(request, env) {
   const url = new URL(request.url), path = url.pathname, method = request.method;
@@ -564,7 +563,7 @@ async function route(request, env) {
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
-  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user);
+  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user,url);
   advisorAccess.authorize(request,user,path);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});
