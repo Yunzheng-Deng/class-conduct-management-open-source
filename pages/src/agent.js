@@ -36,23 +36,27 @@ export function createAgentRoutes({
   async function tokenFingerprint(user,grantInfo){
     return digest(user.password_hash+(grantInfo?.grant?':grant:'+grantInfo.grant.grant_version:''));
   }
-  async function tokenSupersededByHistory(db,token){
-    if(token.account_type!=='class')return false;
-    const hit=await first(db,`SELECT 1 FROM audit_logs l
-      WHERE l.entity_type='user' AND l.entity_id=? AND l.operated_at>=?
-        AND (l.action IN ('status','reset','password_change')
-          OR (?='write' AND l.action='role' AND (json_extract(l.after_data,'$.role')='student' OR json_extract(l.before_data,'$.role')='student')))
-      LIMIT 1`,[token.account_id,token.created_at,token.scope]);
-    if(hit)return true;
-    if(token.scope!=='write')return false;
-    const hasCadreLogs=await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='cadre_management_logs'",[]);
-    if(!hasCadreLogs)return false;
-    const cadreHit=await first(db,`SELECT 1 FROM cadre_management_logs c
-      WHERE c.operated_at>=?
-        AND (EXISTS(SELECT 1 FROM json_each(c.after_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student')
-          OR EXISTS(SELECT 1 FROM json_each(c.before_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student'))
-      LIMIT 1`,[token.created_at,token.account_id,token.account_id]);
-    return !!cadreHit;
+  async function historyCutoffs(db,accountId){
+    const [auditRow,hasCadreLogs]=await Promise.all([
+      first(db,`SELECT
+        MAX(CASE WHEN action IN ('status','reset','password_change') THEN operated_at END) AS all_ts,
+        MAX(CASE WHEN action='role' AND (json_extract(after_data,'$.role')='student' OR json_extract(before_data,'$.role')='student') THEN operated_at END) AS write_ts
+        FROM audit_logs WHERE entity_type='user' AND entity_id=?`,[accountId]),
+      first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='cadre_management_logs'",[])
+    ]);
+    let writeTs=auditRow?.write_ts||null;
+    if(hasCadreLogs){
+      const cadreRow=await first(db,`SELECT MAX(c.operated_at) AS ts FROM cadre_management_logs c
+        WHERE EXISTS(SELECT 1 FROM json_each(c.after_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student')
+          OR EXISTS(SELECT 1 FROM json_each(c.before_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student')`,[accountId,accountId]);
+      if(cadreRow?.ts&&(!writeTs||cadreRow.ts>writeTs))writeTs=cadreRow.ts;
+    }
+    return {allTs:auditRow?.all_ts||null,writeTs};
+  }
+  function isSuperseded(token,cutoffs){
+    if(cutoffs.allTs&&cutoffs.allTs>=token.created_at)return true;
+    if(token.scope==='write'&&cutoffs.writeTs&&cutoffs.writeTs>=token.created_at)return true;
+    return false;
   }
 
   async function manageTokens(request,env,db,user,url){
@@ -66,13 +70,13 @@ export function createAgentRoutes({
     if(grantInfo?.required&&!grantInfo.grant)fail(403,'当前班库尚未配置有效的导员本地授权');
     const fingerprint=await tokenFingerprint(user,grantInfo);
     if(request.method==='GET'){
-      const rows=await all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
-        WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
-          AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,fingerprint]);
-      const activeRows=[];
-      for(const row of rows){
-        if(!await tokenSupersededByHistory(db,{...row,account_type:accountType,account_id:user.id}))activeRows.push(row);
-      }
+      const [rows,cutoffs]=await Promise.all([
+        all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
+          WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
+            AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,fingerprint]),
+        accountType==='class'?historyCutoffs(db,user.id):Promise.resolve({allTs:null,writeTs:null})
+      ]);
+      const activeRows=accountType==='class'?rows.filter(row=>!isSuperseded(row,cutoffs)):rows;
       return json({rows:activeRows.map(row=>({...row,permanent:row.expires_at===permanentExpiry})),writeAllowed:canWriteAgent(user)});
     }
     const data=await body(request);
@@ -91,7 +95,9 @@ export function createAgentRoutes({
     const permanent=data.days===null;
     if(!permanent&&(!Number.isInteger(data.days)||data.days<1||data.days>30))fail(400,'有效期须为1至30天或永久');
     const id=uuid(),expiresAt=permanent?permanentExpiry:hours(data.days*24);
-    const createdAt=user.updated_at&&t<=user.updated_at?new Date(Date.parse(user.updated_at)+1).toISOString():t;
+    const cutoffs=accountType==='class'?await historyCutoffs(db,user.id):{allTs:null,writeTs:null};
+    const floor=[user.updated_at,cutoffs.allTs,cutoffs.writeTs].filter(Boolean).sort().at(-1);
+    const createdAt=floor&&t<=floor?new Date(Date.parse(floor)+1).toISOString():t;
     const token=`conduct_v1_${user.classNumber}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
     const guards=[],guardArgs=[];
     if(accountType==='class'){
@@ -129,7 +135,8 @@ export function createAgentRoutes({
       : await first(db,`SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id
         WHERE u.id=? AND u.status='enabled'`,[token.account_id]);
     const grantInfo=token.account_type==='advisor'?await advisorGrant(db,env,classNumber,token.account_id):null;
-    if(!user||user.must_change_password||(grantInfo?.required&&!grantInfo.grant)||await tokenFingerprint(user,grantInfo)!==token.password_fingerprint||await tokenSupersededByHistory(db,token))
+    const cutoffs=token.account_type==='class'?await historyCutoffs(db,token.account_id):null;
+    if(!user||user.must_change_password||(grantInfo?.required&&!grantInfo.grant)||await tokenFingerprint(user,grantInfo)!==token.password_fingerprint||(cutoffs&&isSuperseded(token,cutoffs)))
       fail(401,'账号权限或密码已变更，令牌已失效');
     return {db,token,grantInfo,user:{...user,classNumber}};
   }

@@ -62,8 +62,10 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
     if(!await verifyPassword(String(data.oldPassword||''),user.password_hash))fail(400,'原密码不正确');
     if(await verifyPassword(password,user.password_hash))fail(400,'新密码不能与原密码相同');
     const token=tokenFor(),newHash=await hashPassword(password);
-    // Rotate per-class advisor grants and revoke advisor tokens across every bound class DB before completing.
+    // Two-phase transition: freeze class grants & revoke advisor tokens first (blocking concurrent issue/commit),
+    // commit central password change, then reopen previously active class grants under fresh grant_version.
     const boundClasses=await classes(db,user.id);
+    const frozen=[];
     for(const classNumber of boundClasses){
       const classDb=classNumber==='10002'?env.DB_10002:env.DB;
       if(!classDb)continue;
@@ -73,12 +75,15 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
       ]);
       const sync=[];
       if(hasGrants){
-        sync.push(stmt(classDb,'UPDATE advisor_class_grants SET grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=1',[uuid(),t,classNumber,user.id]));
+        sync.push(stmt(classDb,'UPDATE advisor_class_grants SET active=0,updated_at=? WHERE class_number=? AND advisor_id=? AND active=1',[t,classNumber,user.id]));
       }
       if(hasTokens){
         sync.push(stmt(classDb,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE class_number=? AND account_type='advisor' AND account_id=? AND revoked_at IS NULL",[t,classNumber,user.id]));
       }
-      if(sync.length)await classDb.batch(sync);
+      if(sync.length){
+        const results=await classDb.batch(sync);
+        if(hasGrants&&results[0]?.meta?.changes)frozen.push({classNumber,classDb});
+      }
     }
     await db.batch([
       stmt(db,'UPDATE advisor_accounts SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?',[newHash,t,user.id]),
@@ -86,6 +91,10 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
       stmt(db,'INSERT INTO advisor_sessions VALUES (?,?,?,?,?,NULL)',[uuid(),user.id,await digest(token),t,hours(12)]),
       stmt(db,'INSERT INTO advisor_audit_logs VALUES (?,?,?,?)',[uuid(),user.id,'password_change',t])
     ]);
+    const reopenTime=now();
+    for(const {classNumber,classDb} of frozen){
+      await stmt(classDb,'UPDATE advisor_class_grants SET active=1,grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=0 AND updated_at=?',[uuid(),reopenTime,classNumber,user.id,t]).run();
+    }
     return json({saved:true,user:publicUser({...user,must_change_password:0})},200,{'Set-Cookie':sessionCookie(token,request)});
   }
   const readPaths=new Set(['/api/bootstrap','/api/me','/api/semesters','/api/summary','/api/records','/api/conduct-notice','/api/cadres','/api/cadres/history','/api/attendance']);

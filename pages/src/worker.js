@@ -75,10 +75,10 @@ function freeReason(db,user,name,points){
   return {reason,statement:stmt(db,'INSERT INTO reason_versions VALUES (?,?,?,?,?,?,?,?)',[reason.id,reason.reason_code,1,name,reason.score_tenths,1,user.id,now()])};
 }
 function sourceNote(value){if(value===undefined)return '';if(typeof value!=='string'||value.length>1000)fail(400,'来源说明不能超过1000字');return value.trim();}
-function audit(db, user, entity, id, action, before, after, reason, student = null, semester = null) {
+function audit(db, user, entity, id, action, before, after, reason, student = null, semester = null, operatedAt = now()) {
   return stmt(db, 'INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
     uuid(), entity, id, semester, student, action, before === null ? null : JSON.stringify(before),
-    after === null ? null : JSON.stringify(after), user.id, user.name, reason, now(), uuid()
+    after === null ? null : JSON.stringify(after), user.id, user.name, reason, operatedAt, uuid()
   ]);
 }
 async function current(db, id) {
@@ -404,7 +404,7 @@ async function manageUser(db, actor, id, data) {
       ? "UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND revoked_at IS NULL"
       : "UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND scope='write' AND revoked_at IS NULL",[t,id]));
   }
-  statements.push(audit(db,actor,'user',id,data.action,before,after,explanation,target.student_id));
+  statements.push(audit(db,actor,'user',id,data.action,before,after,explanation,target.student_id,null,t));
   await db.batch(statements); return json(result);
 }
 export function validateReasons(rows) {
@@ -576,7 +576,7 @@ async function route(request, env) {
       stmt(db, 'UPDATE users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?', [await hashPassword(password), t, user.id]),
       stmt(db, 'UPDATE sessions SET revoked_at=? WHERE user_id=?', [t, user.id]),
       stmt(db, 'INSERT INTO sessions VALUES (?,?,?,?,?,NULL)', [uuid(),user.id,await digest(token),t,hours(12)]),
-      audit(db, user, 'user', user.id, 'password_change', null, { passwordChanged: true }, '本人修改密码', user.student_id)
+      audit(db, user, 'user', user.id, 'password_change', null, { passwordChanged: true }, '本人修改密码', user.student_id, null, t)
     ]);
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }

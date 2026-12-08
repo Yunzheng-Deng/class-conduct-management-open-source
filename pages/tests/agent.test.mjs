@@ -530,6 +530,25 @@ test('账号停用重启用与班干降级后，旧永久令牌保持永久失�
   assert(state.env.DB.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(histDemoteTok.id).revoked_at);
   assert.equal(state.env.DB.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(freshAfter.id).revoked_at,null);
   await call(agent+'/students',{token:freshAfter.token});
+
+  // 时钟漂移回归：即便审计时间比 users.updated_at 晚 5ms，立即签发的新令牌仍可用且重跑迁移不被误撤
+  const futureAudit=new Date(Date.now()+5000).toISOString();
+  state.env.DB.sqlite.prepare("INSERT INTO audit_logs VALUES ('skew-1','user','Acadre-user',NULL,'Acadre','status','{\"status\":\"disabled\"}','{\"status\":\"enabled\"}','Aadmin-user','测试班长','时钟漂移模拟',?,'skew-req-1')").run(futureAudit);
+  const afterSkew=(await call('/api/agent-tokens',{cookie:cadre7,status:201,data:{action:'issue',label:'漂移后新令牌',days:null}})).value;
+  await call(agent+'/students',{token:afterSkew.token});
+  state.env.DB.sqlite.exec(migrationSql);
+  assert.equal(state.env.DB.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(afterSkew.id).revoked_at,null);
+  await call(agent+'/students',{token:afterSkew.token});
+
+  // D1 免费版查询预算回归：20 枚有效读写令牌下 GET /api/agent-tokens 仍为 O(1) 查询数（<= 10 次）
+  for(let i=0;i<20;i++)await call('/api/agent-tokens',{cookie:cadre7,status:201,data:{action:'issue',label:'预算-'+i,days:null}});
+  let queryCount=0;
+  const origPrepare2=state.env.DB.prepare.bind(state.env.DB);
+  state.env.DB.prepare=sql=>{queryCount++;return origPrepare2(sql);};
+  const listed=(await call('/api/agent-tokens',{cookie:cadre7})).value;
+  state.env.DB.prepare=origPrepare2;
+  assert(listed.rows.length>=21);
+  assert(queryCount<=10,`期望 O(1) 查询预算 (<=10)，实际 ${queryCount}`);
 });
 
 test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时事务原子回滚',async t=>{
@@ -616,8 +635,28 @@ test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时�
   assert(state.env.DB_10002.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(advTokB2.id).revoked_at);
   assert.equal(state.env.DB_10002.sqlite.prepare('SELECT COUNT(*) AS n FROM attendance_records').get().n,1);
 
+  // 4b. 导员改密两阶段过渡期（班库已冻结、中心密码未落库前）尝试签发二班新令牌必须被拒，0 令牌漏网
+  const advLoginMid=await call('/api/login',{cookie:'logged_out=1',data:{studentNo:'T-ADVISOR',password:'Advisor-New-Pass-2026'}});
+  const advCookieMid=advLoginMid.response.headers.get('set-cookie').split(';')[0];
+  const origCentralBatch=state.env.DB.batch.bind(state.env.DB);
+  let checkedMidTransition=false;
+  state.env.DB.batch=async statements=>{
+    const isPwUpdate=statements.some(s=>typeof s==='object'&&s);
+    if(!checkedMidTransition&&isPwUpdate&&state.env.DB_10002.sqlite.prepare("SELECT active FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().active===0){
+      checkedMidTransition=true;
+      state.env.DB.batch=origCentralBatch;
+      await call('/api/agent-tokens?class=10002',{cookie:advCookieMid,status:403,data:{action:'issue',label:'改密过渡期漏网令牌',days:null}});
+    }
+    return origCentralBatch(statements);
+  };
+  await call('/api/password',{cookie:advCookieMid,data:{oldPassword:'Advisor-New-Pass-2026',newPassword:'Advisor-Final-Pass-2026'}});
+  state.env.DB.batch=origCentralBatch;
+  assert.equal(checkedMidTransition,true);
+  assert.equal(state.env.DB_10002.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_tokens WHERE label='改密过渡期漏网令牌'").get().n,0);
+  assert.equal(state.env.DB_10002.sqlite.prepare("SELECT active FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().active,1);
+
   // 5. 主库无本地 advisor_class_grants 行时严格 fail-closed（403），不回退到无版本指纹
-  const advLoginRes=await call('/api/login',{cookie:'logged_out=1',data:{studentNo:'T-ADVISOR',password:'Advisor-New-Pass-2026'}});
+  const advLoginRes=await call('/api/login',{cookie:'logged_out=1',data:{studentNo:'T-ADVISOR',password:'Advisor-Final-Pass-2026'}});
   const advCookieNew=advLoginRes.response.headers.get('set-cookie').split(';')[0];
   state.env.DB.sqlite.prepare("INSERT OR REPLACE INTO advisor_classes VALUES ('advisor','10001')").run();
   state.env.DB.sqlite.prepare("DELETE FROM advisor_class_grants WHERE class_number='10001' AND advisor_id='advisor'").run();
