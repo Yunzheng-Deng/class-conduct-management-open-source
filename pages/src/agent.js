@@ -1,11 +1,9 @@
 const prefix='/api/agent/v1';
 const previewMinutes=15;
 const maxOperations=12;
-export const agentClassNumber='10001';
-export function canWriteAgent(env,user){
-  return !!env?.AGENT_WRITE_ACCOUNT_ID&&user.classNumber===agentClassNumber&&
-    user.id===env.AGENT_WRITE_ACCOUNT_ID&&['admin','cadre'].includes(user.role)&&!user.must_change_password;
-}
+const classBindings={'10001':'DB','10002':'DB_10002'};
+export const isAgentClass=number=>Object.hasOwn(classBindings,number);
+const canWriteAgent=user=>['admin','cadre','advisor'].includes(user.role)&&!user.must_change_password;
 const reads={
   '/context':[],
   '/semesters':[],
@@ -24,10 +22,10 @@ export function createAgentRoutes({
     for(const key of Object.keys(data))if(!allowed.includes(key))fail(400,`不支持字段 ${key}`);
   }
 
-  async function manageTokens(request,db,user,url,env){
+  async function manageTokens(request,db,user,url){
     const requestedClasses=url.searchParams.getAll('class');
-    if(user.classNumber!==agentClassNumber||requestedClasses.length>1||requestedClasses.some(number=>number!==agentClassNumber))
-      fail(403,'接入程序仅可访问主班级');
+    if(!isAgentClass(user.classNumber)||requestedClasses.length>1||requestedClasses.some(number=>number!==user.classNumber))
+      fail(403,'本账号未授权访问该班级');
     const accountType=user.role==='advisor'?'advisor':'class';
     const owner=[user.classNumber,accountType,user.id];
     const t=now();
@@ -35,7 +33,7 @@ export function createAgentRoutes({
       const rows=await all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
         WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
           AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,await digest(user.password_hash)]);
-      return json({rows,writeAllowed:canWriteAgent(env,user)});
+      return json({rows,writeAllowed:canWriteAgent(user)});
     }
     const data=await body(request);
     if(data.action==='revoke'){
@@ -49,7 +47,7 @@ export function createAgentRoutes({
     if(data.action!=='issue')fail(400,'未知令牌操作');
     const label=clean(data.label,'名称',60);
     if(!['read','write'].includes(data.scope))fail(400,'请选择只读或读写权限');
-    if(data.scope==='write'&&!canWriteAgent(env,user))fail(403,'此账号只能签发只读令牌');
+    if(data.scope==='write'&&!canWriteAgent(user))fail(403,'此账号只能签发只读令牌');
     if(!Number.isInteger(data.days)||data.days<1||data.days>30)fail(400,'有效期须为1至30天');
     const id=uuid(),expiresAt=hours(data.days*24);
     const token=`conduct_v1_${user.classNumber}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
@@ -59,12 +57,14 @@ export function createAgentRoutes({
     return json({id,label,scope:data.scope,expiresAt,token},201);
   }
 
-  async function authenticate(request,env){
+  async function authenticate(request,env,requestedClass){
     const match=/^Bearer (conduct_v1_(\d{5})_[0-9a-f]{64})$/i.exec(request.headers.get('authorization')||'');
     if(!match)fail(401,'请提供有效的个人接入令牌');
     const [,secret,classNumber]=match;
-    if(classNumber!==agentClassNumber)fail(403,'接入程序仅可访问主班级');
-    const db=env.DB;
+    if(!isAgentClass(classNumber)||(requestedClass!==null&&requestedClass!==classNumber))
+      fail(403,'此令牌仅可访问签发班级');
+    const db=env[classBindings[classNumber]];
+    if(!db)fail(503,'所选班级的数据尚未配置');
     const token=await first(db,`SELECT * FROM agent_tokens WHERE token_hash=? AND class_number=?
       AND revoked_at IS NULL AND expires_at>?`,[await digest(secret),classNumber,now()]);
     if(!token)fail(401,'令牌无效、已过期或已撤销');
@@ -76,8 +76,8 @@ export function createAgentRoutes({
     return {db,token,user:{...user,classNumber}};
   }
 
-  function writeAccess(env,token,user){
-    if(token.scope!=='write'||!canWriteAgent(env,user))fail(403,'当前令牌或账号没有写入权限');
+  function writeAccess(token,user){
+    if(token.scope!=='write'||!canWriteAgent(user))fail(403,'当前令牌或账号没有写入权限');
   }
   function queryParams(url,allowed){
     const params=new URLSearchParams(url.search);
@@ -210,8 +210,10 @@ export function createAgentRoutes({
       const operations=JSON.parse(pending.operations);
       const plan=await prepare(db,user,operations,id);
       if(await digest(JSON.stringify(plan.changes))!==pending.fingerprint)fail(409,'预览内容已变化，请重新预览',{code:'STALE_PREVIEW'});
-      const latest=await authenticate(request,env);
-      writeAccess(env,latest.token,latest.user);
+      const latest=await authenticate(request,env,user.classNumber);
+      writeAccess(latest.token,latest.user);
+      const actor=await recordWriter(db,latest.user,staff,fail);
+      const isAdvisor=latest.user.role==='advisor';
       const receipt={previewId:id,classNumber:user.classNumber,semesterId:operations.semesterId,saved:plan.receiptRows.length,rows:plan.receiptRows};
       // The claim and business changes commit in one D1 transaction. A losing retry cannot write a second copy.
       const clock="strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -220,13 +222,15 @@ export function createAgentRoutes({
           SELECT ? FROM agent_previews p JOIN agent_tokens t ON t.id=p.token_id
           WHERE p.id=? AND p.token_id=? AND p.expires_at>${clock} AND p.operations IS NOT NULL
             AND t.scope='write' AND t.revoked_at IS NULL AND t.expires_at>${clock}
-            AND t.class_number=? AND t.account_type='class' AND t.account_id=? AND EXISTS(
+            AND t.class_number=? AND t.account_type=? AND t.account_id=? AND t.password_fingerprint=?
+            ${isAdvisor?'':`AND EXISTS(
               SELECT 1 FROM users u WHERE u.id=t.account_id AND u.status='enabled' AND u.must_change_password=0
                 AND u.role IN ('admin','cadre') AND u.password_hash=?
-            )
-        ))`,[id,JSON.stringify(receipt),id,token.id,agentClassNumber,env.AGENT_WRITE_ACCOUNT_ID,latest.user.password_hash]),
+            )`}
+        ))`,[id,JSON.stringify(receipt),id,token.id,user.classNumber,isAdvisor?'advisor':'class',latest.user.id,
+          await digest(latest.user.password_hash),...(isAdvisor?[]:[latest.user.password_hash])]),
         ...plan.statements,
-        audit(db,latest.user,'agent_batch',id,'agent_batch',null,receipt,'接入程序确认写入',null,operations.semesterId),
+        audit(db,actor,'agent_batch',id,'agent_batch',null,{...receipt,operator:{id:latest.user.id,role:latest.user.role,name:latest.user.name}},'接入程序确认写入',null,operations.semesterId),
         stmt(db,'UPDATE agent_previews SET operations=NULL,fingerprint=NULL WHERE id=?',[id])
       ]);
       return json(receipt);
@@ -235,8 +239,8 @@ export function createAgentRoutes({
       const saved=await load();
       if(saved?.response)return json(JSON.parse(saved.response));
       if(String(error.message).includes('agent_receipts.response')){
-        const latest=await authenticate(request,env);
-        writeAccess(env,latest.token,latest.user);
+        const latest=await authenticate(request,env,user.classNumber);
+        writeAccess(latest.token,latest.user);
         fail(409,'预览已失效，请重新预览',{code:'PREVIEW_EXPIRED'});
       }
       throw error;
@@ -248,10 +252,9 @@ export function createAgentRoutes({
     if(!isRead&&path!=='/preview'&&path!=='/commit')fail(404,'接口不存在');
     if(request.method!==(isRead?'GET':'POST'))fail(405,'不支持此请求方式');
     const params=queryParams(url,isRead?reads[path]:[]);
-    if(params.has('class')&&params.get('class')!==agentClassNumber)fail(403,'接入程序仅可访问主班级');
-    const {db,token,user}=await authenticate(request,env);
+    const {db,token,user}=await authenticate(request,env,params.get('class'));
     if(isRead)return read(path,db,user,params);
-    writeAccess(env,token,user);
+    writeAccess(token,user);
     const data=await body(request);
     return path==='/preview'?preview(db,token,user,data):commit(request,env,db,token,user,data);
   }

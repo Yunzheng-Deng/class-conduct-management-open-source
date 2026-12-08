@@ -1,5 +1,5 @@
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
-import {agentClassNumber,createAgentRoutes} from './agent.js';
+import {isAgentClass,createAgentRoutes} from './agent.js';
 import {createAdvisorCadres} from './advisor-cadres.js';
 import {createAdvisorAccess} from './advisor.js';
 import {recordDateOrder} from './record-order.js';
@@ -119,7 +119,7 @@ const classNumber = u => u.classNumber || '10001';
 const publicUser = u => ({
   id:u.id,studentId:u.student_id,name:u.name,studentNo:u.student_no,role:u.role,
   officeName:u.office_name||'',roleTitle:roleTitle(u),mustChangePassword:!!u.must_change_password,
-  classNumber:classNumber(u),agentAvailable:classNumber(u)===agentClassNumber&&!u.must_change_password,
+  classNumber:classNumber(u),agentAvailable:isAgentClass(classNumber(u))&&!u.must_change_password,
   ...(u.role==='advisor'?{classes:u.classes}: {})
 });
 const reasonQuery = `SELECT r.* FROM reason_versions r WHERE r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) ORDER BY r.reason_code`;
@@ -564,7 +564,7 @@ async function route(request, env) {
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
-  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user,url,env);
+  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user,url);
   advisorAccess.authorize(request,user,path);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});

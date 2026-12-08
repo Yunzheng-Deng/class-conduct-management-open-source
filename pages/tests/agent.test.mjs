@@ -77,32 +77,43 @@ test('主班级令牌可查询本班，学生只能查询本人',async t=>{
   await call(agent+'/attendance?student=A003&from=2026-10-13&to='+day,{token:first.token,status:400});
 });
 
-test('第二班网页仍可用，第二班令牌管理和旧令牌均被拒绝',async t=>{
+test('两班班干部各自读写本班，导员分别签发且日志用本人姓名',async t=>{
   const state=await fixture();t.after(()=>state.close());
-  const call=client(state.env),second=await login(call,'B002'),advisor=await login(call,'T-ADVISOR');
-  assert.equal((await call('/api/me',{cookie:second})).value.user.agentAvailable,false);
-  assert.equal((await call('/api/me?class=10001',{cookie:advisor})).value.user.agentAvailable,true);
-  assert.equal((await call('/api/me?class=10002',{cookie:advisor})).value.user.agentAvailable,false);
-  assert.equal((await call('/api/summary?class=10002',{cookie:advisor})).value.rows.length,5);
-  for(const [cookie,query] of [[second,''],[advisor,'?class=10002']]){
-    await call('/api/agent-tokens'+query,{cookie,status:403});
-    await call('/api/agent-tokens'+query,{cookie,status:403,data:{action:'issue',label:'第二班',scope:'read',days:1}});
+  const call=client(state.env);
+  const first=await login(call,'A002'),second=await login(call,'B002'),admin=await login(call,'A001'),advisor=await login(call,'T-ADVISOR');
+  const firstToken=await issue(call,first),secondToken=await issue(call,second),adminToken=await issue(call,admin);
+  assert.equal(adminToken.scope,'write');
+  for(const [cookie,other,data] of [[first,'10002',operations(late)],[second,'10001',{semesterId:'Bcurrent',operations:[{...late,memberId:'Bcurrent-alpha'}]}]]){
+    const token=cookie===first?firstToken.token:secondToken.token;
+    await call('/api/agent-tokens?class='+other,{cookie,status:403});
+    await call(agent+'/students?class='+other,{token,status:403});
+    await call(agent+'/preview?class='+other,{token,status:403,data});
+    await call(agent+'/commit?class='+other,{token,status:403,data:{}});
+    const foreign=cookie===first?'Bcurrent-alpha':'Acurrent-alpha';
+    await call(agent+'/preview',{token,status:400,data:{...data,operations:[{...late,memberId:foreign}]}});
+    const preview=(await call(agent+'/preview',{token,data,status:201})).value;
+    await call(agent+'/commit',{token,data:{previewId:preview.previewId,confirmed:true}});
   }
-  const legacy='conduct_v1_10002_'+'a'.repeat(64),sqlite=state.env.DB_10002.sqlite;
-  const account=sqlite.prepare('SELECT password_hash FROM users WHERE id=?').get('Bcadre-user');
-  sqlite.prepare('INSERT INTO agent_tokens (id,class_number,account_type,account_id,token_hash,password_fingerprint,label,scope,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .run('old-second','10002','class','Bcadre-user',await digest(legacy),await digest(account.password_hash),'旧令牌','read','2026-01-01','2099-01-01');
-  await call(agent+'/context',{token:legacy,status:403});
-  await call(agent+'/scores?class=10001',{token:legacy,status:403});
-  await call(agent+'/preview',{token:legacy,status:403,data:{}});
-  await call(agent+'/commit',{token:legacy,status:403,data:{}});
-  const admin=await login(call,'A001');
-  await call('/api/agent-tokens',{cookie:admin,status:403,data:{action:'issue',label:'未指定账号',scope:'write',days:1}});
-  const writer=await issue(call,await login(call,'A002'));
-  await call(agent+'/preview?class=10002',{token:writer.token,status:403,data:{}});
-  await call(agent+'/commit?class=10002',{token:writer.token,status:403,data:{}});
-  const primary=await issue(call,advisor,'read','?class=10001');
-  assert.equal((await call(agent+'/context',{token:primary.token})).value.classNumber,'10001');
+  const delegatedA=await issue(call,advisor,'write','?class=10001');
+  const delegatedB=await issue(call,advisor,'write','?class=10002');
+  const token=delegatedB.token;
+  await call(agent+'/context?class=10001',{token,status:403});
+  const changes={semesterId:'Bcurrent',operations:[{...late,date:'2026-10-13',memberId:'Bcurrent-alpha'}]};
+  const preview=(await call(agent+'/preview',{token,data:changes,status:201})).value;
+  const saved=(await call(agent+'/commit',{token,data:{previewId:preview.previewId,confirmed:true}})).value;
+  const target=saved.rows[0].id;
+  const history=(await call('/api/attendance/'+target+'/history?class=10002',{cookie:advisor})).value;
+  assert.equal(history.rows[0].operator_name_snapshot,'测试导员');
+  const batch=state.env.DB_10002.sqlite.prepare("SELECT operator_name_snapshot,after_data FROM audit_logs WHERE entity_id=? AND action='agent_batch'").get(preview.previewId);
+  assert.equal(batch.operator_name_snapshot,'测试导员');
+  assert.equal(JSON.parse(batch.after_data).operator.id,'advisor');
+  const update={type:'attendance',action:'update',id:target,version:1,date:'2026-10-13',kind:'absent',timeText:'复核',deductionPoints:4,explanation:'测试修改'};
+  const revised=(await call(agent+'/preview',{token,status:201,data:{semesterId:'Bcurrent',operations:[update]}})).value;
+  await call(agent+'/commit',{token,data:{previewId:revised.previewId,confirmed:true}});
+  await call(agent+'/preview',{token,status:403,data:{semesterId:'Bcurrent',operations:[{type:'attendance',action:'void',id:target,version:2,explanation:'超出导员权限'}]}});
+  state.env.DB.sqlite.prepare("DELETE FROM advisor_classes WHERE advisor_id='advisor' AND class_number='10002'").run();
+  await call(agent+'/context',{token,status:401});
+  await call(agent+'/context?class=10001',{token:delegatedA.token});
 });
 
 test('原网页登录和登记、Agent 批量登记、更正、作废、计分与审计共用一套记录',async t=>{

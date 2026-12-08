@@ -1,8 +1,8 @@
 # Agent API v1
 
-仅主班级（开源示例为 10001）开放 Agent。登录后在「个人设置 → 接入令牌」签发。学生的只读令牌仅可查询本人。部署方可设置 AGENT_WRITE_ACCOUNT_ID 指定一个已启用的主班级班长或班委账号 ID 来签发和使用读写令牌。每笔业务记录、整批提交及回执均按实际账号留痕。
+登录后在「个人设置 → 接入令牌」签发。班长、班委只能签发本班令牌。导员先切换到获授权的班级，并为该班单独签发。每个令牌固定属于签发时的班级，学生的只读令牌仅可查询本人。班干部和导员的读写权限沿用网页业务权限，修订日志按实际操作人留痕。
 
-已有部署在主班级 D1 执行 agent-api-schema.sql。新部署的 schema.sql 已包含所需表。
+已有部署在每个班级 D1 执行 agent-api-schema.sql。新部署的 schema.sql 已包含所需表。
 
 ```sh
 npx wrangler d1 execute DB --remote --file=agent-api-schema.sql
