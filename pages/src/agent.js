@@ -1,3 +1,5 @@
+import {createMcpHandler,negotiateProtocol} from './mcp-core.js';
+
 const prefix='/api/agent/v1';
 const previewMinutes=15;
 const maxOperations=12;
@@ -248,8 +250,90 @@ export function createAgentRoutes({
       throw error;
     }
   }
+  async function readJsonRpcBody(request){
+    if(!request.headers.get('content-type')?.toLowerCase().includes('application/json'))fail(415,'请求需要JSON格式');
+    const maxBody=180000;
+    if(Number(request.headers.get('content-length')||0)>maxBody)fail(413,'提交内容过大');
+    const reader=request.body?.getReader();
+    if(!reader)return {parseError:true};
+    let length=0;const chunks=[];
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      length+=value.length;if(length>maxBody){await reader.cancel();fail(413,'提交内容过大');}
+      chunks.push(value);
+    }
+    const buffer=new Uint8Array(length);let offset=0;
+    for(const c of chunks){buffer.set(c,offset);offset+=c.length;}
+    try{return {value:JSON.parse(new TextDecoder().decode(buffer))};}
+    catch{return {parseError:true};}
+  }
+  async function handleMcpHttp(request,env,url){
+    if(request.method!=='POST')return json({error:'不支持此请求方式'},405,{Allow:'POST'});
+    const params=queryParams(url,[]);
+    let auth;
+    try{
+      auth=await authenticate(request,env,params.get('class'));
+    }catch(error){
+      if(error?.status===401)return json({error:error.message,...error.extra},401,{'WWW-Authenticate':'Bearer'});
+      throw error;
+    }
+    const {db,token,user}=auth;
+    const parsed=await readJsonRpcBody(request);
+    if(parsed.parseError){
+      return json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}},400);
+    }
+    const payload=parsed.value;
+    const mcp=createMcpHandler({
+      invoke:async({path:subPath,query={},body:data})=>{
+        const subUrl=new URL(url.origin+prefix+subPath);
+        for(const [key,value] of Object.entries(query)){
+          if(value===undefined||value===null||value==='')continue;
+          for(const item of Array.isArray(value)?value:[value])subUrl.searchParams.append(key,String(item));
+        }
+        const isRead=Object.hasOwn(reads,subPath);
+        try{
+          const subParams=queryParams(subUrl,isRead?reads[subPath]:[]);
+          if(subParams.has('class')&&subParams.get('class')!==user.classNumber)
+            fail(403,'此令牌仅可访问签发班级');
+          let response;
+          if(isRead){
+            response=await read(subPath,db,user,subParams);
+          }else{
+            writeAccess(token,user);
+            response=subPath==='/preview'
+              ? await preview(db,token,user,data)
+              : await commit(request,env,db,token,user,data);
+          }
+          return {ok:response.ok,status:response.status,body:await response.json()};
+        }catch(error){
+          if(error?.status)return {ok:false,status:error.status,body:{error:error.message,...error.extra}};
+          throw error;
+        }
+      }
+    });
+    const headerVersion=negotiateProtocol(request.headers.get('mcp-protocol-version'));
+    const headersFor=version=>({'MCP-Protocol-Version':version||headerVersion});
+    if(Array.isArray(payload)){
+      if(!payload.length)return json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid Request'}},400);
+      const responses=[];
+      let version=headerVersion;
+      for(const item of payload){
+        const out=await mcp.handleMessage(item);
+        if(out){
+          if(out.result?.protocolVersion)version=out.result.protocolVersion;
+          responses.push(out);
+        }
+      }
+      if(!responses.length)return new Response(null,{status:202,headers:headersFor(version)});
+      return json(responses,200,headersFor(version));
+    }
+    const out=await mcp.handleMessage(payload);
+    if(!out)return new Response(null,{status:202,headers:headersFor(headerVersion)});
+    return json(out,200,headersFor(out.result?.protocolVersion||headerVersion));
+  }
   async function api(request,env,url){
     const path=url.pathname.slice(prefix.length)||'/context';
+    if(path==='/mcp')return handleMcpHttp(request,env,url);
     const isRead=Object.hasOwn(reads,path);
     if(!isRead&&path!=='/preview'&&path!=='/commit')fail(404,'接口不存在');
     if(request.method!==(isRead?'GET':'POST'))fail(405,'不支持此请求方式');

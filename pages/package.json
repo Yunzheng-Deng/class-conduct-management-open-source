@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/agent.test.mjs"
+    "test": "node --test tests/agent.test.mjs tests/mcp.test.mjs",
+    "mcp": "node tools/mcp.mjs"
   }
 }

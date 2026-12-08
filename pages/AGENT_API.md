@@ -61,4 +61,4 @@ node tools/agent.mjs preview --file batch.json
 node tools/agent.mjs commit --preview <预览回执中的ID> --confirm
 ```
 
-运行 `npm test` 完成双班 API 和 CLI 验收。运行 npm test 验证班级隔离、写入预览、回执和网页回归。
+运行 `npm test` 完成双班 API、CLI 与 MCP 验收。支持在 Codex、Antigravity 及手机/云端远程 MCP 客户端直接接入，详见 [MCP 接入说明](MCP.md)。
