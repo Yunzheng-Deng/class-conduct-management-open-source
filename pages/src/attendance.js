@@ -3,20 +3,54 @@ import {recordDateOrder} from './record-order.js';
 import {attendancePeriodKey,attendanceTimeText} from '../public/attendance-time.js';
 import {createAttendanceScoring} from './attendance-scoring.js';
 import {isDateLabel} from '../public/record-date.js';
+export function attendancePeriodKeySql(col){
+  return `CASE
+    WHEN json_type(${col},'$[0]')='integer' THEN
+      '第'||(SELECT group_concat(v,'、') FROM (SELECT DISTINCT value AS v FROM json_each(${col}) ORDER BY value))||'节'
+    ELSE COALESCE((
+      WITH RECURSIVE
+        ws(c) AS (SELECT ' '||char(9)||char(10)||char(13)||'　'),
+        norm(s) AS (
+          SELECT replace(replace(trim(json_extract(${col},'$[0]'),(SELECT c FROM ws)),',','、'),'，','、')
+        ),
+        body(inner_text) AS (
+          SELECT trim(substr(s,2,length(s)-2),(SELECT c FROM ws))
+          FROM norm WHERE s LIKE '第%节' AND length(s)>=3
+        ),
+        parts(item,rest) AS (
+          SELECT
+            trim(CASE WHEN instr(inner_text,'、')>0 THEN substr(inner_text,1,instr(inner_text,'、')-1) ELSE inner_text END,(SELECT c FROM ws)),
+            CASE WHEN instr(inner_text,'、')>0 THEN substr(inner_text,instr(inner_text,'、')+1) ELSE '' END
+          FROM body WHERE inner_text!='' AND substr(inner_text,1,1)!='、' AND substr(inner_text,length(inner_text),1)!='、'
+          UNION ALL
+          SELECT
+            trim(CASE WHEN instr(rest,'、')>0 THEN substr(rest,1,instr(rest,'、')-1) ELSE rest END,(SELECT c FROM ws)),
+            CASE WHEN instr(rest,'、')>0 THEN substr(rest,instr(rest,'、')+1) ELSE '' END
+          FROM parts WHERE rest!=''
+        )
+      SELECT '第'||(SELECT group_concat(n,'、') FROM (SELECT DISTINCT CAST(item AS INTEGER) AS n FROM parts ORDER BY n))||'节'
+      WHERE EXISTS(SELECT 1 FROM parts)
+        AND NOT EXISTS(
+          SELECT 1 FROM parts
+          WHERE item='' OR item GLOB '*[^0-9]*' OR CAST(item AS INTEGER)<1 OR CAST(item AS INTEGER)>30
+        )
+    ), trim(json_extract(${col},'$[0]'),' '||char(9)||char(10)||char(13)||'　'))
+  END`;
+}
 export function createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date,body,freeReason,studentFilter}){
   const syncScore=createAttendanceScoring({first,stmt,freeReason});
   const kinds=['leave','absent','late'];
+  const periodKeySql=attendancePeriodKeySql('r.periods');
   function fields(data){
     if(!kinds.includes(data.kind))fail(400,'请选择请假、旷课或迟到');
     let periods;
     if(Object.hasOwn(data,'timeText')||!Object.hasOwn(data,'periods')){
       const text=data.timeText??'';if(typeof text!=='string'||text.length>300)fail(400,'时间／课节说明不能超过300字');
-      periods=JSON.stringify([attendancePeriodKey([text])]);
+      periods=JSON.stringify([text]);
     }else{
-      // Compatibility with older open pages; normalize numeric lessons to canonical text.
+      // Compatibility with older open pages; the new form never parses lesson numbers.
       if(!Array.isArray(data.periods)||!data.periods.length||data.periods.length>30||data.periods.some(n=>!Number.isInteger(n)||n<1||n>30))fail(400,'旧版考勤内容无效，请刷新页面后填写时间说明');
-      const sorted=[...new Set(data.periods)].sort((a,b)=>a-b);
-      periods=JSON.stringify([attendanceTimeText(sorted)]);
+      periods=JSON.stringify([...new Set(data.periods)].sort((a,b)=>a-b));
     }
     const points=data.kind==='leave'?0:data.deductionPoints;
     if(typeof points!=='number'||!Number.isFinite(points)||points<0||points>10000||Math.abs(points*10-Math.round(points*10))>1e-8)fail(400,'请填写本次扣分，最多1位小数；不扣分时填写0');
@@ -78,18 +112,21 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
       WHERE r.submission_id=?`,[submission]);
     if(existing.length){
       const submitter=user.advisorIdentity?.id??user.id;
-      if(existing.length===members.length&&existing.every(r=>members.includes(r.semester_student_id)&&r.submitted_by===submitter&&r.kind===values.kind&&r.occurred_on===values.occurredOn&&r.periods===values.periods&&r.reason_text===values.reason&&r.deduction_tenths===values.deduction))return {alreadySaved:existing.length};
+      if(existing.length===members.length&&existing.every(r=>members.includes(r.semester_student_id)&&r.submitted_by===submitter&&r.kind===values.kind&&r.occurred_on===values.occurredOn&&(r.periods===values.periods||attendancePeriodKey(r.periods)===attendancePeriodKey(values.periods))&&r.reason_text===values.reason&&r.deduction_tenths===values.deduction))return {alreadySaved:existing.length};
       fail(409,'本次提交已保存，请重新发起录入');
     }
     const valid=await all(db,`SELECT id FROM semester_students WHERE semester_id=? AND id IN (${members.map(()=>'?').join(',')})`,[sem.id,...members]);
     if(valid.length!==members.length)fail(400,'所选学生不属于本学期');
     await warn(db,members,values,data);const t=new Date().toISOString(),confirmed=data.confirmDuplicate===true?1:0;
+    const targetKey=attendancePeriodKey(values.periods);
     const statements=[],changes=[];
     for(const member of members){
       const row={id:crypto.randomUUID(),semester_student_id:member,kind:values.kind,occurred_on:values.occurredOn,periods:values.periods,status:'valid',deduction_tenths:values.deduction,updated_at:t,duplicate_confirmed:confirmed,operation_reason:confirmed?'新增考勤；已确认重复录入':'新增考勤'};
       statements.push(...recordOperator(db,user,'attendance',row.id,1,t));
-      statements.push(stmt(db,`INSERT INTO attendance_records (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,[
-        row.id,submission,member,values.kind,values.occurredOn,values.periods,values.reason,'valid',1,user.id,t,user.id,t,null,row.operation_reason,confirmed,values.deduction]));
+      const dupExpr=confirmed?'?':`(SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM attendance_records r WHERE r.semester_student_id=? AND r.occurred_on=? AND r.status='valid' AND r.kind=? AND (${periodKeySql})=?))`;
+      const dupArgs=confirmed?[1]:[member,values.occurredOn,values.kind,targetKey];
+      statements.push(stmt(db,`INSERT INTO attendance_records (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${dupExpr},?)`,[
+        row.id,submission,member,values.kind,values.occurredOn,values.periods,values.reason,'valid',1,user.id,t,user.id,t,null,row.operation_reason,...dupArgs,values.deduction]));
       const score=await syncScore(db,user,row,true);
       statements.push(...score.statements);
       changes.push({id:row.id,memberId:member,before:null,after:snapshot(values,'valid',1),scoreId:score.scoreId,deltaTenths:score.deltaTenths});
@@ -116,11 +153,16 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     if(data.action!=='void')await warn(db,[old.semester_student_id],values,data,id);
     const t=new Date().toISOString(),confirmed=data.confirmDuplicate===true?1:0;
     const status=data.action==='void'?'void':'valid',operation=explanation+(confirmed?'；已确认重复录入':'');
-    const original=values.kind!==old.kind||values.occurredOn!==old.occurred_on||values.periods!==old.periods||values.reason!==old.reason_text||values.deduction!==old.deduction_tenths?'':old.original_text;
+    const periodChanged=values.periods!==old.periods&&attendancePeriodKey(values.periods)!==attendancePeriodKey(old.periods);
+    const original=values.kind!==old.kind||values.occurredOn!==old.occurred_on||periodChanged||values.reason!==old.reason_text||values.deduction!==old.deduction_tenths?'':old.original_text;
     const attribution=recordOperator(db,user,'attendance',id,old.version+1,t);
+    const guardDuplicate=status==='valid'&&!confirmed;
+    const targetKey=attendancePeriodKey(values.periods);
+    const dupExpr=guardDuplicate?`(SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM attendance_records r WHERE r.id!=? AND r.semester_student_id=? AND r.occurred_on=? AND r.status='valid' AND r.kind=? AND (${periodKeySql})=?))`:'?';
+    const dupArgs=guardDuplicate?[id,old.semester_student_id,values.occurredOn,values.kind,targetKey]:[confirmed];
     const statements=[...attribution,stmt(db,`UPDATE attendance_records SET kind=?,occurred_on=?,periods=?,reason_text=?,status=?,version=?,
-      updated_by=?,updated_at=?,voided_at=?,operation_reason=?,duplicate_confirmed=?,deduction_tenths=?,original_text=? WHERE id=?`,[
-      values.kind,values.occurredOn,values.periods,values.reason,status,old.version+1,user.id,t,data.action==='void'?t:null,operation,confirmed,values.deduction,original,id])];
+      updated_by=?,updated_at=?,voided_at=?,operation_reason=?,duplicate_confirmed=${dupExpr},deduction_tenths=?,original_text=? WHERE id=?`,[
+      values.kind,values.occurredOn,values.periods,values.reason,status,old.version+1,user.id,t,data.action==='void'?t:null,operation,...dupArgs,values.deduction,original,id])];
     const score=await syncScore(db,user,{...old,original_text:original,kind:values.kind,occurred_on:values.occurredOn,periods:values.periods,status,updated_at:t,operation_reason:operation,duplicate_confirmed:confirmed,deduction_tenths:values.deduction});
     statements.push(...score.statements);
     const changes=[{id,memberId:old.semester_student_id,before:snapshot(previous,old.status,old.version),

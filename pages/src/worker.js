@@ -397,8 +397,8 @@ async function manageUser(db, actor, id, data) {
     after = { name };
   } else fail(400, '未知账号操作');
   if(data.action!=='role') statements.push(stmt(db,'UPDATE sessions SET revoked_at=? WHERE user_id=?',[t,id]));
-  const revokeAllTokens=data.action==='reset'||(data.action==='status'&&data.status==='disabled');
-  const revokeWriteTokens=data.action==='role'&&data.role==='student';
+  const revokeAllTokens=data.action==='reset'||data.action==='status';
+  const revokeWriteTokens=data.action==='role'&&(data.role==='student'||target.role==='student');
   if((revokeAllTokens||revokeWriteTokens)&&await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])){
     statements.push(stmt(db,revokeAllTokens
       ? "UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND revoked_at IS NULL"
@@ -581,7 +581,7 @@ async function route(request, env) {
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
-  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user,url);
+  if(path==='/api/agent-tokens')return agent.manageTokens(request,env,db,user,url);
   advisorAccess.authorize(request,user,path);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});
@@ -692,7 +692,8 @@ export default {
           ['STALE_CADRE',409,'班干职位已被更新，请刷新后重新设置',{}],
           ['STALE_ATTENDANCE',409,'考勤已被他人修改，请刷新后重试',{}],
           ['STALE_RECORD',409,'记录已被他人修改，请刷新后重试',{}],
-          ['ATTENDANCE_DUPLICATE',409,'已有相同考勤，请核对后确认继续',{code:'ATTENDANCE_DUPLICATE'}],
+          ['ATTENDANCE_DUPLICATE',409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE'}],
+          ['attendance_records.duplicate_confirmed',409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE'}],
           ['INVALID_ATTENDANCE',400,'考勤内容或时间说明无效，请检查后重试',{}],
           ['DUPLICATE',409,'已有相同事项，请核对后确认继续', {code:'DUPLICATE'}],
           ['STANDARD_CHANGED',409,'分值标准已更新，请刷新并重新选择事由',{}],

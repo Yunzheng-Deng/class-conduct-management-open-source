@@ -338,6 +338,107 @@ test('等价课节（数字数组与文本）在批内、跨次提交及存量�
       (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths)
       VALUES ('legacy-2','legacy-sub-2','Acurrent-beta','late',?,'["第1、2节"]','','valid',1,'Acadre-user',?,'Acadre-user',?,NULL,'直插测试',0,20)`).run(day,legacyTime,legacyTime);
   },/ATTENDANCE_DUPLICATE/);
+  assert.throws(()=>{
+    state.env.DB.sqlite.prepare(`INSERT INTO attendance_records
+      (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths)
+      VALUES ('legacy-3','legacy-sub-3','Acurrent-beta','late',?,'[" 第 2 , 1 节 "]','','valid',1,'Acadre-user',?,'Acadre-user',?,NULL,'逗号空格直插测试',0,20)`).run(day,legacyTime,legacyTime);
+  },/ATTENDANCE_DUPLICATE/);
+
+  // 4. 网页原文保留、跨版本幂等重试、历史 original_text 保留，且不误并 "第 1 2 节"
+  const webNum={semesterId:'Acurrent',memberIds:['Acurrent-same'],date:day,kind:'late',periods:[1,2],deductionPoints:2,submissionId:'web-num-retry'};
+  await call('/api/attendance',{cookie:cadre,status:201,data:webNum});
+  assert.equal((await call('/api/attendance',{cookie:cadre,data:webNum})).value.alreadySaved,true);
+  const literal={semesterId:'Acurrent',memberIds:['Acurrent-same'],date:'2026-10-13',kind:'leave',timeText:' 上午第一大节 ',reason:'身体不适',submissionId:'web-literal'};
+  await call('/api/attendance',{cookie:cadre,status:201,data:literal});
+  const savedLiteral=(await call('/api/attendance?student=Asame&from=2026-10-13&to=2026-10-13',{cookie:cadre})).value.rows[0];
+  assert.deepEqual(savedLiteral.periods,[' 上午第一大节 ']);
+  // 历史带 original_text 的数字课节，仅补说明并用等价文本 "第1、2节" 提交时应保留 original_text
+  state.env.DB.sqlite.prepare(`INSERT INTO attendance_records
+    (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths,original_text)
+    VALUES ('orig-1','orig-sub','Acurrent-same','late','2026-10-15','[1,2]','','valid',1,'Acadre-user',?,'Acadre-user',?,NULL,'旧版导入',0,20,'原始导入说明')`).run(legacyTime,legacyTime);
+  await call('/api/attendance/orig-1',{cookie:cadre,data:{action:'update',version:1,date:'2026-10-15',kind:'late',timeText:'第1、2节',deductionPoints:2,explanation:'补充复核说明'}});
+  assert.equal(state.env.DB.sqlite.prepare("SELECT original_text FROM attendance_records WHERE id='orig-1'").get().original_text,'原始导入说明');
+  // "第 1 2 节"（无分隔符）不应被误合并为 "第12节"
+  await call('/api/attendance',{cookie:cadre,status:201,data:{semesterId:'Acurrent',memberIds:['Acurrent-same'],date:'2026-10-14',kind:'late',timeText:'第12节',deductionPoints:2,submissionId:'p-12'}});
+  await call('/api/attendance',{cookie:cadre,status:201,data:{semesterId:'Acurrent',memberIds:['Acurrent-same'],date:'2026-10-14',kind:'late',timeText:'第 1 2 节',deductionPoints:2,submissionId:'p-1-2'}});
+});
+
+test('旧库与新库并发恢复旧作废课节与等价新增：两种提交顺序均只落一条并只扣一次分',async t=>{
+  for(const scenario of [
+    {label:'旧触发器+旧数字数组恢复先于等价新增',oldTrigger:true,voidPeriods:'[1,2]',newPayload:{timeText:'第1、2节'},restoreFirst:true},
+    {label:'旧触发器+旧数字数组新增先于恢复',oldTrigger:true,voidPeriods:'[1,2]',newPayload:{timeText:' 第 1 , 2 节 '},restoreFirst:false},
+    {label:'新触发器+逗号空格文本恢复先于新增',oldTrigger:false,voidPeriods:'[" 第 1 , 2 节 "]',newPayload:{periods:[1,2]},restoreFirst:true},
+    {label:'新触发器+逗号空格文本新增先于恢复',oldTrigger:false,voidPeriods:'[" 第 1 , 2 节 "]',newPayload:{periods:[1,2]},restoreFirst:false}
+  ]){
+    await t.test(scenario.label,async t2=>{
+      const state=await fixture();t2.after(()=>state.close());
+      const call=client(state.env),admin=await login(call,'A001'),cadre=await login(call,'A002');
+      if(scenario.oldTrigger){
+        state.env.DB.sqlite.exec(`DROP TRIGGER attendance_insert_guard; DROP TRIGGER attendance_update_guard;
+          CREATE TRIGGER attendance_insert_guard BEFORE INSERT ON attendance_records BEGIN
+            SELECT CASE WHEN NEW.duplicate_confirmed=0 AND EXISTS(SELECT 1 FROM attendance_records r WHERE r.semester_student_id=NEW.semester_student_id AND r.occurred_on=NEW.occurred_on AND r.status='valid' AND r.kind=NEW.kind AND r.periods=NEW.periods) THEN RAISE(ABORT,'ATTENDANCE_DUPLICATE') END;
+          END;
+          CREATE TRIGGER attendance_update_guard BEFORE UPDATE ON attendance_records BEGIN
+            SELECT CASE WHEN NEW.status='valid' AND NEW.duplicate_confirmed=0 AND EXISTS(SELECT 1 FROM attendance_records r WHERE r.id!=OLD.id AND r.semester_student_id=NEW.semester_student_id AND r.occurred_on=NEW.occurred_on AND r.status='valid' AND r.kind=NEW.kind AND r.periods=NEW.periods) THEN RAISE(ABORT,'ATTENDANCE_DUPLICATE') END;
+          END;`);
+      }
+      const ts='2026-10-12T01:00:00.000Z';
+      state.env.DB.sqlite.prepare(`INSERT INTO attendance_records
+        (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths)
+        VALUES ('void-old','sub-old','Acurrent-alpha','late',?,?,'','valid',1,'Aadmin-user',?,'Aadmin-user',?,NULL,'初始',0,20)`).run(day,scenario.voidPeriods,ts,ts);
+      await call('/api/attendance/void-old',{cookie:admin,data:{action:'void',version:1,explanation:'先作废'}});
+
+      // 模拟两笔请求同时通过 warn() 后按指定顺序进入 db.batch()
+      const origPrepare=state.env.DB.prepare.bind(state.env.DB);
+      state.env.DB.prepare=sql=>{
+        const prepared=origPrepare(sql);
+        const origBind=prepared.bind.bind(prepared);
+        prepared.bind=(...args)=>{const bound=origBind(...args);bound.__sql=sql;return bound;};
+        prepared.__sql=sql;
+        return prepared;
+      };
+      const origBatch=state.env.DB.batch.bind(state.env.DB);
+      const pending=[];
+      let barrierHit=0;
+      state.env.DB.batch=async statements=>{
+        const writeKind=statements.some(s=>s.__sql?.includes('UPDATE attendance_records'))?'restore'
+          : statements.some(s=>s.__sql?.includes('INSERT INTO attendance_records'))?'create':null;
+        if(writeKind){
+          barrierHit++;
+          if(pending.length===0){
+            return new Promise((resolve,reject)=>pending.push({writeKind,statements,resolve,reject}));
+          }
+          const first=pending.pop();
+          state.env.DB.batch=origBatch;
+          state.env.DB.prepare=origPrepare;
+          const runTx=async stmts=>origBatch(stmts);
+          const second={writeKind,statements};
+          const [winner,loser]=scenario.restoreFirst
+            ? (first.writeKind==='restore'?[first,second]:[second,first])
+            : (first.writeKind==='create'?[first,second]:[second,first]);
+          const winRes=await runTx(winner.statements);
+          let loseErr=null;
+          try{await runTx(loser.statements);}catch(err){loseErr=err;}
+          if(winner===first){first.resolve(winRes);if(loseErr)throw loseErr;return null;}
+          if(loseErr)first.reject(loseErr);else first.resolve(null);
+          return winRes;
+        }
+        return origBatch(statements);
+      };
+
+      const restoreReq=call('/api/attendance/void-old',{cookie:admin,status:scenario.restoreFirst?200:409,data:{action:'restore',version:2,explanation:'恢复旧记录'}});
+      const createReq=call('/api/attendance',{cookie:cadre,status:scenario.restoreFirst?409:201,data:{
+        semesterId:'Acurrent',memberIds:['Acurrent-alpha'],date:day,kind:'late',...scenario.newPayload,deductionPoints:2,submissionId:'race-create'
+      }});
+      const [rRestore,rCreate]=await Promise.all([restoreReq,createReq]);
+      assert.equal(barrierHit,2,'两笔并发请求均须真正到达 db.batch 竞争点');
+      const failed=scenario.restoreFirst?rCreate.value:rRestore.value;
+      assert.equal(failed.code,'ATTENDANCE_DUPLICATE');
+      assert.equal(state.env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM attendance_records WHERE status='valid'").get().n,1);
+      assert.equal(state.env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM score_records WHERE status='valid'").get().n,1);
+      assert.equal((await call('/api/summary',{cookie:admin})).value.rows.find(r=>r.student_no==='A003').total,2880);
+    });
+  }
 });
 
 test('账号停用重启用与班干降级后，旧永久令牌保持永久失效不复活',async t=>{
@@ -368,6 +469,36 @@ test('账号停用重启用与班干降级后，旧永久令牌保持永久失�
     targetId:'Acadre-user',role:'student',submissionId:'demote-test-1',versions:{'Acadre-user':cadreRow.updated_at}
   }});
   await call(agent+'/preview',{token:perm3.token,status:401,data:operations(late)});
+
+  // 模拟补丁部署前已停用/已降级的存量旧永久令牌：补丁上线后恢复启用或重新升为班干，旧令牌同样被补偿撤销
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'role',role:'cadre',officeName:'学习委员'}});
+  const cadre3=await login(call,'A002');
+  const prePatchDisabled=(await call('/api/agent-tokens',{cookie:cadre3,status:201,data:{action:'issue',label:'升级前停用',days:null}})).value;
+  state.env.DB.sqlite.prepare("UPDATE users SET status='disabled' WHERE id='Acadre-user'").run();
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'status',status:'enabled',explanation:'补丁后恢复'}});
+  await call(agent+'/students',{token:prePatchDisabled.token,status:401});
+
+  const cadre4=await login(call,'A002');
+  const prePatchDemoted=(await call('/api/agent-tokens',{cookie:cadre4,status:201,data:{action:'issue',label:'升级前降级',days:null}})).value;
+  state.env.DB.sqlite.prepare("UPDATE users SET role='student',office_name='' WHERE id='Acadre-user'").run();
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'role',role:'cadre',officeName:'学习委员'}});
+  await call(agent+'/preview',{token:prePatchDemoted.token,status:401,data:operations(late)});
+
+  // 在途签发竞态：鉴权通过后、INSERT INTO agent_tokens 前账号被停用 -> 签发原子失败且不落表
+  const cadre5=await login(call,'A002');
+  const origPrepare=state.env.DB.prepare.bind(state.env.DB);
+  let raced=false;
+  state.env.DB.prepare=sql=>{
+    if(!raced&&sql.includes('INSERT INTO agent_tokens')){
+      raced=true;
+      state.env.DB.sqlite.prepare("UPDATE users SET status='disabled',updated_at='2099-01-01T00:00:00.000Z' WHERE id='Acadre-user'").run();
+    }
+    return origPrepare(sql);
+  };
+  await call('/api/agent-tokens',{cookie:cadre5,status:401,data:{action:'issue',label:'在途签发',days:null}});
+  state.env.DB.prepare=origPrepare;
+  assert.equal(raced,true);
+  assert.equal(state.env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_tokens WHERE label='在途签发'").get().n,0);
 });
 
 test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时事务原子回滚',async t=>{
@@ -405,4 +536,33 @@ test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时�
   assert.equal(revokedMidFlight,true);
   assert.equal(state.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM attendance_records').get().n,1);
   assert.equal(state.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM agent_receipts').get().n,1);
+
+  // 3. 跨库（二班 DB_10002）导员在途提交遇本地撤权 -> 事务原子回滚，且以新 grant_version 重新授权后旧令牌仍不可复活
+  const advTokB=await issue(call,advisor,'write','?class=10002');
+  const bOp={semesterId:'Bcurrent',operations:[{...late,memberId:'Bcurrent-alpha'}]};
+  const {value:pB}=await call(agent+'/preview',{token:advTokB.token,status:201,data:bOp});
+  const origBatchB=state.env.DB_10002.batch.bind(state.env.DB_10002);
+  let revokedB=false;
+  state.env.DB_10002.batch=async statements=>{
+    if(!revokedB&&statements.length>1){
+      revokedB=true;
+      state.env.DB_10002.sqlite.prepare("UPDATE advisor_class_grants SET active=0,updated_at='2026-10-12T02:00:00.000Z' WHERE class_number='10002' AND advisor_id='advisor'").run();
+    }
+    return origBatchB(statements);
+  };
+  await call(agent+'/commit',{token:advTokB.token,status:401,data:{previewId:pB.previewId,confirmed:true}});
+  state.env.DB_10002.batch=origBatchB;
+  assert.equal(revokedB,true);
+  assert.equal(state.env.DB_10002.sqlite.prepare('SELECT COUNT(*) AS n FROM attendance_records').get().n,0);
+  assert.equal(state.env.DB_10002.sqlite.prepare('SELECT COUNT(*) AS n FROM score_records').get().n,0);
+  assert.equal(state.env.DB_10002.sqlite.prepare('SELECT COUNT(*) AS n FROM agent_receipts').get().n,0);
+  assert.equal(state.env.DB_10002.sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE entity_type='agent_batch'").get().n,0);
+
+  // 以新版本 grant-v2 重新授权二班：旧 grant-v1 令牌与旧预览均不可复活，新令牌可正常提交
+  state.env.DB_10002.sqlite.prepare("UPDATE advisor_class_grants SET active=1,grant_version='grant-v2',updated_at='2026-10-12T03:00:00.000Z' WHERE class_number='10002' AND advisor_id='advisor'").run();
+  await call(agent+'/students',{token:advTokB.token,status:401});
+  await call(agent+'/commit',{token:advTokB.token,status:401,data:{previewId:pB.previewId,confirmed:true}});
+  const advTokB2=await issue(call,advisor,'write','?class=10002');
+  const {value:pB2}=await call(agent+'/preview',{token:advTokB2.token,status:201,data:bOp});
+  assert.equal((await call(agent+'/commit',{token:advTokB2.token,data:{previewId:pB2.previewId,confirmed:true}})).value.saved,1);
 });

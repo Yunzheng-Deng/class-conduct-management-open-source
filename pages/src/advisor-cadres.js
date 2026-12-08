@@ -46,12 +46,14 @@ export function createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,
     // Demote the outgoing leader before promotion, within the same transaction.
     // A failed precondition, uniqueness check or promotion rolls the whole batch back.
     const updates=after.sort((a,b)=>Number(a.role==='admin')-Number(b.role==='admin'));
-    const hasAgentTokens=updates.some(user=>user.role==='student')&&await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[]);
+    const priorRoles=new Map(before.map(user=>[user.id,user.role]));
+    const needsTokenRevoke=user=>user.role==='student'||priorRoles.get(user.id)==='student';
+    const hasAgentTokens=updates.some(needsTokenRevoke)&&await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[]);
     for(const user of updates){
       statements.push(stmt(db,'UPDATE users SET role=?,office_name=?,updated_at=? WHERE id=?',[
         user.role,user.office_name,stamp,user.id
       ]));
-      if(hasAgentTokens&&user.role==='student'){
+      if(hasAgentTokens&&needsTokenRevoke(user)){
         statements.push(stmt(db,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND scope='write' AND revoked_at IS NULL",[stamp,user.id]));
       }
     }

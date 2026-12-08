@@ -26,17 +26,31 @@ export function createAgentRoutes({
     for(const key of Object.keys(data))if(!allowed.includes(key))fail(400,`不支持字段 ${key}`);
   }
 
-  async function manageTokens(request,db,user,url){
+  async function advisorGrant(db,env,classNumber,advisorId){
+    const sameDb=db===(env.ADVISOR_DB||env.DB);
+    const hasTable=await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='advisor_class_grants'",[]);
+    if(!hasTable)return sameDb?{sameDb,required:false,grant:null}:{sameDb,required:true,grant:null};
+    const row=await first(db,'SELECT grant_version,active FROM advisor_class_grants WHERE class_number=? AND advisor_id=?',[classNumber,advisorId]);
+    return {sameDb,required:!sameDb||!!row,grant:row&&row.active===1&&row.grant_version?row:null};
+  }
+  async function tokenFingerprint(user,grantInfo){
+    return digest(user.password_hash+(grantInfo?.grant?':grant:'+grantInfo.grant.grant_version:''));
+  }
+
+  async function manageTokens(request,env,db,user,url){
     const requestedClasses=url.searchParams.getAll('class');
     if(!isAgentClass(user.classNumber)||requestedClasses.length>1||requestedClasses.some(number=>number!==user.classNumber))
       fail(403,'本账号未授权访问该班级');
     const accountType=user.role==='advisor'?'advisor':'class';
     const owner=[user.classNumber,accountType,user.id];
     const t=now();
+    const grantInfo=accountType==='advisor'?await advisorGrant(db,env,user.classNumber,user.id):null;
+    if(grantInfo?.required&&!grantInfo.grant)fail(403,'当前班库尚未配置有效的导员本地授权');
+    const fingerprint=await tokenFingerprint(user,grantInfo);
     if(request.method==='GET'){
       const rows=await all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
         WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
-          AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,await digest(user.password_hash)]);
+          AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,fingerprint]);
       return json({rows:rows.map(row=>({...row,permanent:row.expires_at===permanentExpiry})),writeAllowed:canWriteAgent(user)});
     }
     const data=await body(request);
@@ -56,9 +70,26 @@ export function createAgentRoutes({
     if(!permanent&&(!Number.isInteger(data.days)||data.days<1||data.days>30))fail(400,'有效期须为1至30天或永久');
     const id=uuid(),expiresAt=permanent?permanentExpiry:hours(data.days*24);
     const token=`conduct_v1_${user.classNumber}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
-    await stmt(db,`INSERT INTO agent_tokens
+    const guards=[],guardArgs=[];
+    if(accountType==='class'){
+      guards.push(`EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.status='enabled' AND u.must_change_password=0 AND u.password_hash=? AND u.updated_at=? AND (?='read' OR u.role IN ('admin','cadre')))`);
+      guardArgs.push(user.id,user.password_hash,user.updated_at,scope);
+    }else{
+      if(grantInfo.sameDb){
+        guards.push(`EXISTS(SELECT 1 FROM advisor_accounts a JOIN advisor_classes c ON c.advisor_id=a.id WHERE a.id=? AND c.class_number=? AND a.status='enabled' AND a.must_change_password=0 AND a.password_hash=? AND a.updated_at=?)`);
+        guardArgs.push(user.id,user.classNumber,user.password_hash,user.updated_at);
+      }
+      if(grantInfo.grant){
+        guards.push(`EXISTS(SELECT 1 FROM advisor_class_grants g WHERE g.class_number=? AND g.advisor_id=? AND g.active=1 AND g.grant_version=?)`);
+        guardArgs.push(user.classNumber,user.id,grantInfo.grant.grant_version);
+      }
+    }
+    const inserted=await stmt(db,`INSERT INTO agent_tokens
       (id,class_number,account_type,account_id,token_hash,password_fingerprint,label,scope,created_at,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,...owner,await digest(token),await digest(user.password_hash),label,scope,t,expiresAt]).run();
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${guards.join(' AND ')}`,[
+      id,...owner,await digest(token),fingerprint,label,scope,t,expiresAt,...guardArgs
+    ]).run();
+    if(!inserted.meta.changes)fail(401,'账号权限或状态已变更，请重新登录后再签发');
     return json({id,label,scope,expiresAt,permanent,token},201);
   }
 
@@ -76,9 +107,10 @@ export function createAgentRoutes({
     const user=token.account_type==='advisor'?await advisorAccount(env,token.account_id,classNumber)
       : await first(db,`SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id
         WHERE u.id=? AND u.status='enabled'`,[token.account_id]);
-    if(!user||user.must_change_password||await digest(user.password_hash)!==token.password_fingerprint)
+    const grantInfo=token.account_type==='advisor'?await advisorGrant(db,env,classNumber,token.account_id):null;
+    if(!user||user.must_change_password||(grantInfo?.required&&!grantInfo.grant)||await tokenFingerprint(user,grantInfo)!==token.password_fingerprint)
       fail(401,'账号权限或密码已变更，令牌已失效');
-    return {db,token,user:{...user,classNumber}};
+    return {db,token,grantInfo,user:{...user,classNumber}};
   }
 
   function writeAccess(token,user){
@@ -219,30 +251,45 @@ export function createAgentRoutes({
       writeAccess(latest.token,latest.user);
       const actor=await recordWriter(db,latest.user,staff,fail);
       const isAdvisor=latest.user.role==='advisor';
-      const advisorInSameDb=isAdvisor&&db===(env.ADVISOR_DB||env.DB);
+      const latestGrant=latest.grantInfo;
+      const latestFingerprint=await tokenFingerprint(latest.user,latestGrant);
       const receipt={previewId:id,classNumber:user.classNumber,semesterId:operations.semesterId,saved:plan.receiptRows.length,rows:plan.receiptRows};
       // The claim and business changes commit in one D1 transaction. A losing retry cannot write a second copy.
       const clock="strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-      const accountGuard=isAdvisor
-        ? (advisorInSameDb?`AND EXISTS(
+      const extraGuards=[],guardArgs=[];
+      if(!isAdvisor){
+        extraGuards.push(`AND EXISTS(
+              SELECT 1 FROM users u WHERE u.id=t.account_id AND u.status='enabled' AND u.must_change_password=0
+                AND u.role IN ('admin','cadre') AND u.password_hash=?
+            )`);
+        guardArgs.push(latest.user.password_hash);
+      }else{
+        if(latestGrant.sameDb){
+          extraGuards.push(`AND EXISTS(
               SELECT 1 FROM advisor_accounts a JOIN advisor_classes c ON c.advisor_id=a.id
               WHERE a.id=t.account_id AND c.class_number=t.class_number
                 AND a.status='enabled' AND a.must_change_password=0 AND a.password_hash=?
-            )`:'')
-        : `AND EXISTS(
-              SELECT 1 FROM users u WHERE u.id=t.account_id AND u.status='enabled' AND u.must_change_password=0
-                AND u.role IN ('admin','cadre') AND u.password_hash=?
-            )`;
-      const guardArgs=!isAdvisor||advisorInSameDb?[latest.user.password_hash]:[];
+            )`);
+          guardArgs.push(latest.user.password_hash);
+        }
+        if(latestGrant.grant){
+          extraGuards.push(`AND EXISTS(
+              SELECT 1 FROM advisor_class_grants g
+              WHERE g.class_number=t.class_number AND g.advisor_id=t.account_id
+                AND g.active=1 AND g.grant_version=?
+            )`);
+          guardArgs.push(latestGrant.grant.grant_version);
+        }
+      }
       await db.batch([
         stmt(db,`INSERT INTO agent_receipts (preview_id,response) VALUES (?,(
           SELECT ? FROM agent_previews p JOIN agent_tokens t ON t.id=p.token_id
           WHERE p.id=? AND p.token_id=? AND p.expires_at>${clock} AND p.operations IS NOT NULL
             AND t.scope='write' AND t.revoked_at IS NULL AND t.expires_at>${clock}
             AND t.class_number=? AND t.account_type=? AND t.account_id=? AND t.password_fingerprint=?
-            ${accountGuard}
+            ${extraGuards.join('\n')}
         ))`,[id,JSON.stringify(receipt),id,token.id,user.classNumber,isAdvisor?'advisor':'class',latest.user.id,
-          await digest(latest.user.password_hash),...guardArgs]),
+          latestFingerprint,...guardArgs]),
         ...plan.statements,
         audit(db,actor,'agent_batch',id,'agent_batch',null,{...receipt,operator:{id:latest.user.id,role:latest.user.role,name:latest.user.name}},'接入程序确认写入',null,operations.semesterId),
         stmt(db,'UPDATE agent_previews SET operations=NULL,fingerprint=NULL WHERE id=?',[id])
