@@ -1,12 +1,16 @@
 # Agent API v1
 
-登录主班级，在「个人设置 → 接入令牌」签发只读令牌。开源示例中主班级号为 10001，使用 DB 绑定。学生只能查询本人。已有读写令牌须重新签发为只读令牌。停用账号、修改密码或撤销令牌后，将拒绝使用原令牌。
+仅主班级（开源示例为 10001）开放 Agent。登录后在「个人设置 → 接入令牌」签发。学生的只读令牌仅可查询本人。部署方可设置 AGENT_WRITE_ACCOUNT_ID 指定一个已启用的主班级班长或班委账号 ID 来签发和使用读写令牌。每笔业务记录、整批提交及回执均按实际账号留痕。
 
-已有部署如还未创建令牌表，在主班级 D1 执行 agent-api-schema.sql。新库 schema.sql 已包含相应表。
+已有部署在主班级 D1 执行 agent-api-schema.sql。新部署的 schema.sql 已包含所需表。
+
+```sh
+npx wrangler d1 execute DB --remote --file=agent-api-schema.sql
+```
 
 ## 查询
 
-接口前缀为 /api/agent/v1，每次请求需带 Authorization: Bearer <令牌>。class 参数如有提供，必须为主班级。semester 接收学期 ID，省略时查询当前学期。student 可重复传入，按学号或完整姓名匹配。
+前缀为 `/api/agent/v1`。每个请求使用 `Authorization: Bearer <令牌>`。可选的 `class` 参数必须与令牌所属班级一致。`semester` 接收学期 ID，省略时查询当前学期。可重复传 `student`，按学号或完整姓名匹配，重名时返回该令牌可见的所有匹配人。写入时从匹配结果选择具体 `member_id`。
 
 | GET 路径 | 参数 | 响应 |
 | --- | --- | --- |
@@ -18,6 +22,43 @@
 
 日期支持 `date=YYYY-MM-DD` 或 `from`、`to`，范围含起止两日。`kind` 可为 `leave`、`absent`、`late`，`status` 可为 `valid`、`void`。明细每页 100 条，`count` 为筛选后总条数。响应中的分值以十分之一分为单位，例如 `-20` 表示扣 2 分。无具体日期的历史考勤汇总计入所属学期的统计，指定日期或范围时排除。
 
+## 写入
+
+1. `POST /preview` 接收 `semesterId` 和 `operations`，每批 1 至 12 条。允许把多名学生、不同考勤类型和手工操行分放进同一批。预览显示学生、日期、课节、修订前后内容及 `deltaTenths`（本条操作造成的实际分数变化）。
+2. 核对预览后，在 15 分钟内用同一令牌调用 `POST /commit`，请求体为 `{"previewId":"…","confirmed":true}`。回执包含记录 ID、版本及考勤关联扣分的 `scoreId`。同一个已提交预览重复确认会返回原回执。
+
+```json
+{
+  "semesterId": "Acurrent",
+  "operations": [
+    {"type":"attendance","action":"create","memberId":"Acurrent-alpha","date":"2026-10-12","kind":"late","timeText":"上午第一大节","deductionPoints":2},
+    {"type":"attendance","action":"create","memberId":"Acurrent-beta","date":"2026-10-12","kind":"leave","periods":[3,4],"reason":"测试请假"},
+    {"type":"score","action":"create","memberId":"Acurrent-beta","date":"2026-10-12","reason":"测试活动","points":5,"source":"虚构活动"}
+  ]
+}
+```
+
+考勤的 `timeText` 为网页使用的课节说明，旧式数字课节也可通过 `periods` 提交。迟到、旷课填写 `deductionPoints`，请假填写 `reason`。手工操行分用 `points` 提交实际分数，最多一位小数，加减分分别使用正数和负数。
+
+更正和作废使用 `id`、当前 `version` 和 `explanation`。更正考勤需提交更正后的考勤字段。更正操行分时填写日期，可一并修改 `reason` 和 `points`，或同时省略这两个值沿用原值。作废只需记录类型、`action`、ID、版本和原因。关联扣分通过更正或作废对应考勤处理。归档学期只能查询。
+
+```json
+{"type":"attendance","action":"update","id":"考勤ID","version":1,"date":"2026-10-12","kind":"absent","timeText":"上午第一大节","deductionPoints":4,"explanation":"核对后改为旷课"}
+```
+
+校验失败时返回 JSON `error`，逐行问题带 `row`。确认为有意重复的事项可以在该条新增或更正操作填 `"confirmDuplicate":true` 后重新预览。预览过期、记录版本过旧或整批保存失败时，根据错误重新查询或预览。
+
 ## 命令行与本地验收
 
-在 pages 目录使用 Node.js 24+，设置 CONDUCT_AGENT_URL 和 CONDUCT_AGENT_TOKEN 后运行 node tools/agent.mjs --help。运行 npm test 验证两班隔离、账号权限及命令行查询。
+在 `pages` 下使用 Node.js 24+。设置 `CONDUCT_AGENT_URL` 为服务地址，令牌通过本地环境变量 `CONDUCT_AGENT_TOKEN` 传入。将上面的虚构写入示例保存为 `batch.json` 后可用如下命令。
+
+```sh
+node tools/agent.mjs context
+node tools/agent.mjs students --student A003 --student A004
+node tools/agent.mjs scores --student A003
+node tools/agent.mjs attendance --date 2026-10-12 --kind late --status valid
+node tools/agent.mjs preview --file batch.json
+node tools/agent.mjs commit --preview <预览回执中的ID> --confirm
+```
+
+运行 `npm test` 完成双班 API 和 CLI 验收。运行 npm test 验证班级隔离、写入预览、回执和网页回归。

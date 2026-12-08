@@ -500,7 +500,8 @@ const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,curren
 const conductNotice=createConductNotice({first,all,fail,json,body,current,writeSemester,admin,audit,validDate});
 const agent=createAgentRoutes({
   stmt,first,all,fail,json,clean,date,body,digest,now,hours,uuid,hex,current,
-  publicUser,semesterRows,roster,summary,records,attendance:attendanceRoutes,advisorAccount:advisorAccess.agentAccount
+  publicUser,semesterRows,roster,summary,records,attendance:attendanceRoutes,advisorAccount:advisorAccess.agentAccount,
+  prepareAddRecords,prepareChangeRecord,recordWriter,staff,writeSemester,audit
 });
 async function route(request, env) {
   const url = new URL(request.url), path = url.pathname, method = request.method;
@@ -563,7 +564,7 @@ async function route(request, env) {
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
-  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user,url);
+  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user,url,env);
   advisorAccess.authorize(request,user,path);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});

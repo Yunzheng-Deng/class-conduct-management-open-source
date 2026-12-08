@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 
 const help=`用法：node tools/agent.mjs <命令> [选项]
@@ -6,6 +7,8 @@ const help=`用法：node tools/agent.mjs <命令> [选项]
   context | semesters                 班级和学期
   students [--student 姓名或学号]      按姓名或学号查名单，可重复 --student
   scores | attendance                 查操行分或考勤
+  preview --file <JSON 文件或 ->       预览一条或多条登记，- 从标准输入读取
+  commit --preview <ID> --confirm     确认写入并取得回执
 
 查询选项：--class 班级、--semester 学期ID、--student 姓名或学号、
           --date YYYY-MM-DD 或 --from YYYY-MM-DD --to YYYY-MM-DD、
@@ -14,12 +17,13 @@ const filters={
   context:[],semesters:[],
   students:['semester','student'],
   scores:['semester','student','date','from','to','status','page'],
-  attendance:['semester','student','date','from','to','status','page','kind']
+  attendance:['semester','student','date','from','to','status','page','kind'],
+  preview:['file'],commit:['preview','confirm']
 };
 const options={
   class:{type:'string'},semester:{type:'string'},student:{type:'string',multiple:true},
   date:{type:'string'},from:{type:'string'},to:{type:'string'},kind:{type:'string'},status:{type:'string'},page:{type:'string'},
-  help:{type:'boolean',short:'h'}
+  file:{type:'string'},preview:{type:'string'},confirm:{type:'boolean'},help:{type:'boolean',short:'h'}
 };
 
 async function main(){
@@ -38,14 +42,24 @@ async function main(){
       !(site.protocol==='https:'||(site.protocol==='http:'&&loopback)))
     throw Error('CONDUCT_AGENT_URL 须为 HTTPS 站点地址，本地回环可用 HTTP');
   const url=new URL('/api/agent/v1/'+command,site);
-  for(const key of filters[command]){
-    const value=values[key];
-    for(const item of Array.isArray(value)?value:value===undefined?[]:[value])url.searchParams.append(key,item);
+  let data;
+  if(command==='preview'){
+    if(!values.file)throw Error('预览需要 --file <JSON 文件或 ->');
+    data=JSON.parse(readFileSync(values.file==='-'?0:values.file,'utf8').replace(/^\uFEFF/,''));
+  }else if(command==='commit'){
+    if(!values.preview||values.confirm!==true)throw Error('写入需要 --preview <ID> --confirm');
+    data={previewId:values.preview,confirmed:true};
+  }else{
+    for(const key of filters[command]){
+      const value=values[key];
+      for(const item of Array.isArray(value)?value:value===undefined?[]:[value])url.searchParams.append(key,item);
+    }
   }
   if(values.class!==undefined)url.searchParams.set('class',values.class);
   const response=await fetch(url,{
-    redirect:'error',signal:AbortSignal.timeout(30000),
-    headers:{Authorization:'Bearer '+token,Accept:'application/json'}
+    method:data===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+    headers:{Authorization:'Bearer '+token,Accept:'application/json',...(data===undefined?{}:{'Content-Type':'application/json'})},
+    body:data===undefined?undefined:JSON.stringify(data)
   });
   let result;
   try{result=await response.json();}
