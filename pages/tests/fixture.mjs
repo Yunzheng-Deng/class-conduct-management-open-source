@@ -51,6 +51,8 @@ export async function fixture({upgrade=false}={}){
   DB.sqlite.prepare('INSERT INTO advisor_accounts (id,login_name,name,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)')
     .run('advisor','T-ADVISOR','测试导员',await passwordHash,time,time);
   DB.sqlite.prepare("INSERT INTO advisor_classes VALUES ('advisor','10001'),('advisor','10002')").run();
+  DB.sqlite.prepare("INSERT INTO advisor_class_grants VALUES ('10001','advisor','grant-v1',1,?)").run(time);
+  DB_10002.sqlite.prepare("INSERT INTO advisor_class_grants VALUES ('10002','advisor','grant-v1',1,?)").run(time);
   const env={DB,DB_10002};
   return {env,close(){DB.close();DB_10002.close();}};
 }

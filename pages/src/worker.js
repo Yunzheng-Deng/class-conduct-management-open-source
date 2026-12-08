@@ -12,6 +12,7 @@ import {isDateLabel} from '../public/record-date.js';
 const encoder = new TextEncoder();
 const MAX_BODY = 180000;
 const now = () => new Date().toISOString();
+const nextTime = (...prevs) => { const t = now(), floor = prevs.filter(Boolean).sort().at(-1); return floor && t <= floor ? new Date(Date.parse(floor) + 1).toISOString() : t; };
 const uuid = () => crypto.randomUUID();
 const hours = n => new Date(Date.now() + n * 3600000).toISOString();
 export class HttpError extends Error {
@@ -75,10 +76,10 @@ function freeReason(db,user,name,points){
   return {reason,statement:stmt(db,'INSERT INTO reason_versions VALUES (?,?,?,?,?,?,?,?)',[reason.id,reason.reason_code,1,name,reason.score_tenths,1,user.id,now()])};
 }
 function sourceNote(value){if(value===undefined)return '';if(typeof value!=='string'||value.length>1000)fail(400,'来源说明不能超过1000字');return value.trim();}
-function audit(db, user, entity, id, action, before, after, reason, student = null, semester = null) {
+function audit(db, user, entity, id, action, before, after, reason, student = null, semester = null, operatedAt = now()) {
   return stmt(db, 'INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
     uuid(), entity, id, semester, student, action, before === null ? null : JSON.stringify(before),
-    after === null ? null : JSON.stringify(after), user.id, user.name, reason, now(), uuid()
+    after === null ? null : JSON.stringify(after), user.id, user.name, reason, operatedAt, uuid()
   ]);
 }
 async function current(db, id) {
@@ -371,7 +372,7 @@ async function manageUser(db, actor, id, data) {
   const target = await first(db, 'SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id WHERE u.id=?', [id]);
   if (!target) fail(404, '账号不存在');
   if(actor.role!=='admin'&&(target.id===actor.id||target.role==='admin'||target.role==='cadre'&&target.office_name==='副班长'))fail(403,'班长和副班长职位由班长任免');
-  const t = now();
+  const t = nextTime(target.updated_at);
   let explanation;
   if(data.action!=='role') explanation=clean(data.explanation,'操作原因',500);
   const statements = []; let result = { saved: true }, after;
@@ -397,7 +398,14 @@ async function manageUser(db, actor, id, data) {
     after = { name };
   } else fail(400, '未知账号操作');
   if(data.action!=='role') statements.push(stmt(db,'UPDATE sessions SET revoked_at=? WHERE user_id=?',[t,id]));
-  statements.push(audit(db,actor,'user',id,data.action,before,after,explanation,target.student_id));
+  const revokeAllTokens=data.action==='reset'||data.action==='status';
+  const revokeWriteTokens=data.action==='role'&&(data.role==='student'||target.role==='student');
+  if((revokeAllTokens||revokeWriteTokens)&&await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])){
+    statements.push(stmt(db,revokeAllTokens
+      ? "UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND revoked_at IS NULL"
+      : "UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND scope='write' AND revoked_at IS NULL",[t,id]));
+  }
+  statements.push(audit(db,actor,'user',id,data.action,before,after,explanation,target.student_id,null,t));
   await db.batch(statements); return json(result);
 }
 export function validateReasons(rows) {
@@ -476,7 +484,17 @@ async function logs(db, user, params) {
   if (params.get('to')) { const end = new Date(date(params.get('to')) + 'T00:00:00+08:00'); end.setUTCDate(end.getUTCDate()+1); wheres.push('operated_at<?'); args.push(end.toISOString()); }
   const where = wheres.length ? ' WHERE ' + wheres.join(' AND ') : '';
   const page = Math.max(1, Math.min(100000, Number(params.get('page')) || 1));
-  const logSource="(SELECT * FROM effective_audit_logs UNION ALL\n    SELECT id,'user' AS entity_type,target_id AS entity_id,NULL AS semester_id,\n      student_id,'role' AS action,before_data,after_data,advisor_id AS operator_id,\n      advisor_name AS operator_name_snapshot,operation_reason,operated_at,id AS request_id\n    FROM cadre_management_logs) AS audit_logs";
+  const logSource=`(SELECT id,entity_type,entity_id,semester_id,student_id,action,before_data,after_data,
+      CASE WHEN entity_type='agent_batch' AND json_valid(after_data) AND json_extract(after_data,'$.operator.id') IS NOT NULL
+        THEN json_extract(after_data,'$.operator.id') ELSE operator_id END AS operator_id,
+      CASE WHEN entity_type='agent_batch' AND json_valid(after_data) AND json_extract(after_data,'$.operator.name') IS NOT NULL
+        THEN json_extract(after_data,'$.operator.name') ELSE operator_name_snapshot END AS operator_name_snapshot,
+      operation_reason,operated_at,request_id
+    FROM effective_audit_logs UNION ALL
+    SELECT id,'user' AS entity_type,target_id AS entity_id,NULL AS semester_id,
+      student_id,'role' AS action,before_data,after_data,advisor_id AS operator_id,
+      advisor_name AS operator_name_snapshot,operation_reason,operated_at,id AS request_id
+    FROM cadre_management_logs) AS audit_logs`;
   const count = await first(db, 'SELECT COUNT(*) AS n FROM '+logSource + where, args);
   const rows = await all(db, `SELECT audit_logs.*,
     CASE WHEN action='void' AND json_valid(after_data) THEN CASE
@@ -554,17 +572,21 @@ async function route(request, env) {
     const data = await body(request), password = passwordPolicy(data.newPassword);
     if (!(await verifyPassword(String(data.oldPassword || ''), user.password_hash))) fail(400, '原密码不正确');
     if (await verifyPassword(password, user.password_hash)) fail(400, '新密码不能与原密码相同');
-    const token=(isSecondClass?'10002.':'')+hex(crypto.getRandomValues(new Uint8Array(32))),t=now();
-    await db.batch([
+    const token=(isSecondClass?'10002.':'')+hex(crypto.getRandomValues(new Uint8Array(32))),t=nextTime(user.updated_at);
+    const statements=[
       stmt(db, 'UPDATE users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?', [await hashPassword(password), t, user.id]),
       stmt(db, 'UPDATE sessions SET revoked_at=? WHERE user_id=?', [t, user.id]),
       stmt(db, 'INSERT INTO sessions VALUES (?,?,?,?,?,NULL)', [uuid(),user.id,await digest(token),t,hours(12)]),
-      audit(db, user, 'user', user.id, 'password_change', null, { passwordChanged: true }, '本人修改密码', user.student_id)
-    ]);
+      audit(db, user, 'user', user.id, 'password_change', null, { passwordChanged: true }, '本人修改密码', user.student_id, null, t)
+    ];
+    if(await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])){
+      statements.push(stmt(db,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND revoked_at IS NULL",[t,user.id]));
+    }
+    await db.batch(statements);
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
-  if(path==='/api/agent-tokens')return agent.manageTokens(request,db,user,url);
+  if(path==='/api/agent-tokens')return agent.manageTokens(request,env,db,user,url);
   advisorAccess.authorize(request,user,path);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});
@@ -675,7 +697,8 @@ export default {
           ['STALE_CADRE',409,'班干职位已被更新，请刷新后重新设置',{}],
           ['STALE_ATTENDANCE',409,'考勤已被他人修改，请刷新后重试',{}],
           ['STALE_RECORD',409,'记录已被他人修改，请刷新后重试',{}],
-          ['ATTENDANCE_DUPLICATE',409,'已有相同考勤，请核对后确认继续',{code:'ATTENDANCE_DUPLICATE'}],
+          ['ATTENDANCE_DUPLICATE',409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE'}],
+          ['attendance_records.duplicate_confirmed',409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE'}],
           ['INVALID_ATTENDANCE',400,'考勤内容或时间说明无效，请检查后重试',{}],
           ['DUPLICATE',409,'已有相同事项，请核对后确认继续', {code:'DUPLICATE'}],
           ['STANDARD_CHANGED',409,'分值标准已更新，请刷新并重新选择事由',{}],

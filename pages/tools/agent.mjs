@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
+import {callAgentApi,resolveAgentConfig} from './agent-client.mjs';
 
 const help=`用法：node tools/agent.mjs <命令> [选项]
 环境变量：CONDUCT_AGENT_URL、CONDUCT_AGENT_TOKEN
@@ -34,15 +35,9 @@ async function main(){
   for(const key of Object.keys(values)){
     if(key!=='class'&&!filters[command].includes(key))throw Error(`${command} 不支持 --${key}`);
   }
-  const base=process.env.CONDUCT_AGENT_URL,token=process.env.CONDUCT_AGENT_TOKEN;
-  if(!base||!token)throw Error('请设置 CONDUCT_AGENT_URL 和 CONDUCT_AGENT_TOKEN');
-  const site=new URL(base);
-  const loopback=['localhost','127.0.0.1','[::1]'].includes(site.hostname);
-  if(site.username||site.password||site.search||site.hash||site.pathname!=='/'||
-      !(site.protocol==='https:'||(site.protocol==='http:'&&loopback)))
-    throw Error('CONDUCT_AGENT_URL 须为 HTTPS 站点地址，本地回环可用 HTTP');
-  const url=new URL('/api/agent/v1/'+command,site);
+  const {site,token}=resolveAgentConfig(process.env);
   let data;
+  const query={};
   if(command==='preview'){
     if(!values.file)throw Error('预览需要 --file <JSON 文件或 ->');
     data=JSON.parse(readFileSync(values.file==='-'?0:values.file,'utf8').replace(/^\uFEFF/,''));
@@ -52,24 +47,17 @@ async function main(){
   }else{
     for(const key of filters[command]){
       const value=values[key];
-      for(const item of Array.isArray(value)?value:value===undefined?[]:[value])url.searchParams.append(key,item);
+      if(value!==undefined)query[key]=value;
     }
   }
-  if(values.class!==undefined)url.searchParams.set('class',values.class);
-  const response=await fetch(url,{
-    method:data===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(30000),
-    headers:{Authorization:'Bearer '+token,Accept:'application/json',...(data===undefined?{}:{'Content-Type':'application/json'})},
-    body:data===undefined?undefined:JSON.stringify(data)
-  });
-  let result;
-  try{result=await response.json();}
-  catch{throw Error(`服务未返回 JSON（HTTP ${response.status}）`);}
-  if(!response.ok){
-    console.error(JSON.stringify({status:response.status,...result}));
+  if(values.class!==undefined)query.class=values.class;
+  const res=await callAgentApi({site,token,path:'/'+command,method:data===undefined?'GET':'POST',query,body:data});
+  if(!res.ok){
+    console.error(JSON.stringify({status:res.status,...res.body}));
     process.exitCode=1;
     return;
   }
-  console.log(JSON.stringify(result,null,2));
+  console.log(JSON.stringify(res.body,null,2));
 }
 
 main().catch(error=>{

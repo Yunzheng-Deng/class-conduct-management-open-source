@@ -1,3 +1,6 @@
+import {attendancePeriodKey} from '../public/attendance-time.js';
+import {SUPPORTED_PROTOCOLS,createMcpHandler} from './mcp-core.js';
+
 const prefix='/api/agent/v1';
 const previewMinutes=15;
 const maxOperations=12;
@@ -23,18 +26,67 @@ export function createAgentRoutes({
     for(const key of Object.keys(data))if(!allowed.includes(key))fail(400,`不支持字段 ${key}`);
   }
 
-  async function manageTokens(request,db,user,url){
+  async function advisorGrant(db,env,classNumber,advisorId,recoverUser=null){
+    const sameDb=db===(env.ADVISOR_DB||env.DB);
+    const hasTable=await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='advisor_class_grants'",[]);
+    if(!hasTable)return {sameDb,required:true,grant:null};
+    const row=await first(db,'SELECT grant_version,active,updated_at FROM advisor_class_grants WHERE class_number=? AND advisor_id=?',[classNumber,advisorId]);
+    if(row&&row.active===0&&row.updated_at&&row.grant_version==='rotating:'+row.updated_at
+        &&recoverUser&&!recoverUser.must_change_password&&recoverUser.updated_at&&recoverUser.updated_at>=row.updated_at){
+      const nextVersion=uuid(),reopenAt=now();
+      const healed=await stmt(db,'UPDATE advisor_class_grants SET active=1,grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=0 AND grant_version=? AND updated_at=?',
+        [nextVersion,reopenAt,classNumber,advisorId,row.grant_version,row.updated_at]).run();
+      if(healed.meta.changes)return {sameDb,required:true,grant:{grant_version:nextVersion,active:1}};
+      const fresh=await first(db,'SELECT grant_version,active,updated_at FROM advisor_class_grants WHERE class_number=? AND advisor_id=?',[classNumber,advisorId]);
+      return {sameDb,required:true,grant:fresh&&fresh.active===1&&fresh.grant_version?fresh:null};
+    }
+    return {sameDb,required:true,grant:row&&row.active===1&&row.grant_version?row:null};
+  }
+  async function tokenFingerprint(user,grantInfo){
+    return digest(user.password_hash+(grantInfo?.grant?':grant:'+grantInfo.grant.grant_version:''));
+  }
+  async function historyCutoffs(db,accountId){
+    const [auditRow,hasCadreLogs]=await Promise.all([
+      first(db,`SELECT
+        MAX(CASE WHEN action IN ('status','reset','password_change') THEN operated_at END) AS all_ts,
+        MAX(CASE WHEN action='role' AND (json_extract(after_data,'$.role')='student' OR json_extract(before_data,'$.role')='student') THEN operated_at END) AS write_ts
+        FROM audit_logs WHERE entity_type='user' AND entity_id=?`,[accountId]),
+      first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='cadre_management_logs'",[])
+    ]);
+    let writeTs=auditRow?.write_ts||null;
+    if(hasCadreLogs){
+      const cadreRow=await first(db,`SELECT MAX(c.operated_at) AS ts FROM cadre_management_logs c
+        WHERE EXISTS(SELECT 1 FROM json_each(c.after_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student')
+          OR EXISTS(SELECT 1 FROM json_each(c.before_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student')`,[accountId,accountId]);
+      if(cadreRow?.ts&&(!writeTs||cadreRow.ts>writeTs))writeTs=cadreRow.ts;
+    }
+    return {allTs:auditRow?.all_ts||null,writeTs};
+  }
+  function isSuperseded(token,cutoffs){
+    if(cutoffs.allTs&&cutoffs.allTs>=token.created_at)return true;
+    if(token.scope==='write'&&cutoffs.writeTs&&cutoffs.writeTs>=token.created_at)return true;
+    return false;
+  }
+
+  async function manageTokens(request,env,db,user,url){
     const requestedClasses=url.searchParams.getAll('class');
     if(!isAgentClass(user.classNumber)||requestedClasses.length>1||requestedClasses.some(number=>number!==user.classNumber))
       fail(403,'本账号未授权访问该班级');
     const accountType=user.role==='advisor'?'advisor':'class';
     const owner=[user.classNumber,accountType,user.id];
     const t=now();
+    const grantInfo=accountType==='advisor'?await advisorGrant(db,env,user.classNumber,user.id,user):null;
+    if(grantInfo?.required&&!grantInfo.grant)fail(403,'当前班库尚未配置有效的导员本地授权');
+    const fingerprint=await tokenFingerprint(user,grantInfo);
     if(request.method==='GET'){
-      const rows=await all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
-        WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
-          AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,await digest(user.password_hash)]);
-      return json({rows:rows.map(row=>({...row,permanent:row.expires_at===permanentExpiry})),writeAllowed:canWriteAgent(user)});
+      const [rows,cutoffs]=await Promise.all([
+        all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
+          WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
+            AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,fingerprint]),
+        accountType==='class'?historyCutoffs(db,user.id):Promise.resolve({allTs:null,writeTs:null})
+      ]);
+      const activeRows=accountType==='class'?rows.filter(row=>!isSuperseded(row,cutoffs)):rows;
+      return json({rows:activeRows.map(row=>({...row,permanent:row.expires_at===permanentExpiry})),writeAllowed:canWriteAgent(user)});
     }
     const data=await body(request);
     if(data.action==='revoke'){
@@ -52,10 +104,28 @@ export function createAgentRoutes({
     const permanent=data.days===null;
     if(!permanent&&(!Number.isInteger(data.days)||data.days<1||data.days>30))fail(400,'有效期须为1至30天或永久');
     const id=uuid(),expiresAt=permanent?permanentExpiry:hours(data.days*24);
+    const cutoffs=accountType==='class'?await historyCutoffs(db,user.id):{allTs:null,writeTs:null};
+    const floor=[user.updated_at,cutoffs.allTs,cutoffs.writeTs].filter(Boolean).sort().at(-1);
+    const createdAt=floor&&t<=floor?new Date(Date.parse(floor)+1).toISOString():t;
     const token=`conduct_v1_${user.classNumber}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
-    await stmt(db,`INSERT INTO agent_tokens
+    const guards=[],guardArgs=[];
+    if(accountType==='class'){
+      guards.push(`EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.status='enabled' AND u.must_change_password=0 AND u.password_hash=? AND u.updated_at=? AND (?='read' OR u.role IN ('admin','cadre')))`);
+      guardArgs.push(user.id,user.password_hash,user.updated_at,scope);
+    }else{
+      if(grantInfo.sameDb){
+        guards.push(`EXISTS(SELECT 1 FROM advisor_accounts a JOIN advisor_classes c ON c.advisor_id=a.id WHERE a.id=? AND c.class_number=? AND a.status='enabled' AND a.must_change_password=0 AND a.password_hash=? AND a.updated_at=?)`);
+        guardArgs.push(user.id,user.classNumber,user.password_hash,user.updated_at);
+      }
+      guards.push(`EXISTS(SELECT 1 FROM advisor_class_grants g WHERE g.class_number=? AND g.advisor_id=? AND g.active=1 AND g.grant_version=?)`);
+      guardArgs.push(user.classNumber,user.id,grantInfo.grant.grant_version);
+    }
+    const inserted=await stmt(db,`INSERT INTO agent_tokens
       (id,class_number,account_type,account_id,token_hash,password_fingerprint,label,scope,created_at,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,...owner,await digest(token),await digest(user.password_hash),label,scope,t,expiresAt]).run();
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${guards.join(' AND ')}`,[
+      id,...owner,await digest(token),fingerprint,label,scope,createdAt,expiresAt,...guardArgs
+    ]).run();
+    if(!inserted.meta.changes)fail(401,'账号权限或状态已变更，请重新登录后再签发');
     return json({id,label,scope,expiresAt,permanent,token},201);
   }
 
@@ -73,9 +143,11 @@ export function createAgentRoutes({
     const user=token.account_type==='advisor'?await advisorAccount(env,token.account_id,classNumber)
       : await first(db,`SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id
         WHERE u.id=? AND u.status='enabled'`,[token.account_id]);
-    if(!user||user.must_change_password||await digest(user.password_hash)!==token.password_fingerprint)
+    const grantInfo=token.account_type==='advisor'?await advisorGrant(db,env,classNumber,token.account_id):null;
+    const cutoffs=token.account_type==='class'?await historyCutoffs(db,token.account_id):null;
+    if(!user||user.must_change_password||(grantInfo?.required&&!grantInfo.grant)||await tokenFingerprint(user,grantInfo)!==token.password_fingerprint||(cutoffs&&isSuperseded(token,cutoffs)))
       fail(401,'账号权限或密码已变更，令牌已失效');
-    return {db,token,user:{...user,classNumber}};
+    return {db,token,grantInfo,user:{...user,classNumber}};
   }
 
   function writeAccess(token,user){
@@ -126,7 +198,7 @@ export function createAgentRoutes({
     if(left.student.member_id!==right.student.member_id||left.after.date!==right.after.date||right.after.status!=='valid')return false;
     if(left.type===right.type){
       if(left.type==='score')return left.after.reason===right.after.reason;
-      return left.after.kind===right.after.kind&&JSON.stringify(left.after.periods)===JSON.stringify(right.after.periods);
+      return left.after.kind===right.after.kind&&attendancePeriodKey(left.after.periods)===attendancePeriodKey(right.after.periods);
     }
     const attend=left.type==='attendance'?left.after:right.after;
     const score=left.type==='score'?left.after:right.after;
@@ -216,21 +288,45 @@ export function createAgentRoutes({
       writeAccess(latest.token,latest.user);
       const actor=await recordWriter(db,latest.user,staff,fail);
       const isAdvisor=latest.user.role==='advisor';
+      const latestGrant=latest.grantInfo;
+      const latestFingerprint=await tokenFingerprint(latest.user,latestGrant);
       const receipt={previewId:id,classNumber:user.classNumber,semesterId:operations.semesterId,saved:plan.receiptRows.length,rows:plan.receiptRows};
       // The claim and business changes commit in one D1 transaction. A losing retry cannot write a second copy.
       const clock="strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+      const extraGuards=[],guardArgs=[];
+      if(!isAdvisor){
+        extraGuards.push(`AND EXISTS(
+              SELECT 1 FROM users u WHERE u.id=t.account_id AND u.status='enabled' AND u.must_change_password=0
+                AND u.role IN ('admin','cadre') AND u.password_hash=?
+            )`);
+        guardArgs.push(latest.user.password_hash);
+      }else{
+        if(latestGrant.sameDb){
+          extraGuards.push(`AND EXISTS(
+              SELECT 1 FROM advisor_accounts a JOIN advisor_classes c ON c.advisor_id=a.id
+              WHERE a.id=t.account_id AND c.class_number=t.class_number
+                AND a.status='enabled' AND a.must_change_password=0 AND a.password_hash=?
+            )`);
+          guardArgs.push(latest.user.password_hash);
+        }
+        if(latestGrant.grant){
+          extraGuards.push(`AND EXISTS(
+              SELECT 1 FROM advisor_class_grants g
+              WHERE g.class_number=t.class_number AND g.advisor_id=t.account_id
+                AND g.active=1 AND g.grant_version=?
+            )`);
+          guardArgs.push(latestGrant.grant.grant_version);
+        }
+      }
       await db.batch([
         stmt(db,`INSERT INTO agent_receipts (preview_id,response) VALUES (?,(
           SELECT ? FROM agent_previews p JOIN agent_tokens t ON t.id=p.token_id
           WHERE p.id=? AND p.token_id=? AND p.expires_at>${clock} AND p.operations IS NOT NULL
             AND t.scope='write' AND t.revoked_at IS NULL AND t.expires_at>${clock}
             AND t.class_number=? AND t.account_type=? AND t.account_id=? AND t.password_fingerprint=?
-            ${isAdvisor?'':`AND EXISTS(
-              SELECT 1 FROM users u WHERE u.id=t.account_id AND u.status='enabled' AND u.must_change_password=0
-                AND u.role IN ('admin','cadre') AND u.password_hash=?
-            )`}
+            ${extraGuards.join('\n')}
         ))`,[id,JSON.stringify(receipt),id,token.id,user.classNumber,isAdvisor?'advisor':'class',latest.user.id,
-          await digest(latest.user.password_hash),...(isAdvisor?[]:[latest.user.password_hash])]),
+          latestFingerprint,...guardArgs]),
         ...plan.statements,
         audit(db,actor,'agent_batch',id,'agent_batch',null,{...receipt,operator:{id:latest.user.id,role:latest.user.role,name:latest.user.name}},'接入程序确认写入',null,operations.semesterId),
         stmt(db,'UPDATE agent_previews SET operations=NULL,fingerprint=NULL WHERE id=?',[id])
@@ -248,8 +344,94 @@ export function createAgentRoutes({
       throw error;
     }
   }
+  async function readJsonRpcBody(request){
+    if(!request.headers.get('content-type')?.toLowerCase().includes('application/json'))fail(415,'请求需要JSON格式');
+    const maxBody=180000;
+    if(Number(request.headers.get('content-length')||0)>maxBody)fail(413,'提交内容过大');
+    const reader=request.body?.getReader();
+    if(!reader)return {parseError:true};
+    let length=0;const chunks=[];
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      length+=value.length;if(length>maxBody){await reader.cancel();fail(413,'提交内容过大');}
+      chunks.push(value);
+    }
+    const buffer=new Uint8Array(length);let offset=0;
+    for(const c of chunks){buffer.set(c,offset);offset+=c.length;}
+    try{return {value:JSON.parse(new TextDecoder().decode(buffer))};}
+    catch{return {parseError:true};}
+  }
+  async function handleMcpHttp(request,env,url){
+    if(request.method!=='POST')return json({error:'不支持此请求方式'},405,{Allow:'POST'});
+    const params=queryParams(url,[]);
+    let auth;
+    try{
+      auth=await authenticate(request,env,params.get('class'));
+    }catch(error){
+      if(error?.status===401)return json({error:error.message,...error.extra},401,{'WWW-Authenticate':'Bearer'});
+      throw error;
+    }
+    const {db,token,user}=auth;
+    const rawHeaderVersion=request.headers.get('mcp-protocol-version');
+    if(rawHeaderVersion!==null&&!SUPPORTED_PROTOCOLS.includes(rawHeaderVersion.trim())){
+      return json({error:`不支持的 MCP 协议版本：${rawHeaderVersion.trim()||'空值'}`,supportedVersions:SUPPORTED_PROTOCOLS},400);
+    }
+    const headerVersion=rawHeaderVersion===null?SUPPORTED_PROTOCOLS[0]:rawHeaderVersion.trim();
+    const parsed=await readJsonRpcBody(request);
+    if(parsed.parseError){
+      return json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}},400);
+    }
+    const payload=parsed.value;
+    const mcp=createMcpHandler({
+      invoke:async({path:subPath,query={},body:data})=>{
+        const subUrl=new URL(url.origin+prefix+subPath);
+        for(const [key,value] of Object.entries(query)){
+          if(value===undefined||value===null||value==='')continue;
+          for(const item of Array.isArray(value)?value:[value])subUrl.searchParams.append(key,String(item));
+        }
+        const isRead=Object.hasOwn(reads,subPath);
+        try{
+          const subParams=queryParams(subUrl,isRead?reads[subPath]:[]);
+          if(subParams.has('class')&&subParams.get('class')!==user.classNumber)
+            fail(403,'此令牌仅可访问签发班级');
+          let response;
+          if(isRead){
+            response=await read(subPath,db,user,subParams);
+          }else{
+            writeAccess(token,user);
+            response=subPath==='/preview'
+              ? await preview(db,token,user,data)
+              : await commit(request,env,db,token,user,data);
+          }
+          return {ok:response.ok,status:response.status,body:await response.json()};
+        }catch(error){
+          if(error?.status)return {ok:false,status:error.status,body:{error:error.message,...error.extra}};
+          throw error;
+        }
+      }
+    });
+    const headersFor=version=>({'MCP-Protocol-Version':version||headerVersion});
+    if(Array.isArray(payload)){
+      if(!payload.length)return json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid Request'}},400);
+      const responses=[];
+      let version=headerVersion;
+      for(const item of payload){
+        const out=await mcp.handleMessage(item);
+        if(out){
+          if(out.result?.protocolVersion)version=out.result.protocolVersion;
+          responses.push(out);
+        }
+      }
+      if(!responses.length)return new Response(null,{status:202,headers:headersFor(version)});
+      return json(responses,200,headersFor(version));
+    }
+    const out=await mcp.handleMessage(payload);
+    if(!out)return new Response(null,{status:202,headers:headersFor(headerVersion)});
+    return json(out,200,headersFor(out.result?.protocolVersion||headerVersion));
+  }
   async function api(request,env,url){
     const path=url.pathname.slice(prefix.length)||'/context';
+    if(path==='/mcp')return handleMcpHttp(request,env,url);
     const isRead=Object.hasOwn(reads,path);
     if(!isRead&&path!=='/preview'&&path!=='/commit')fail(404,'接口不存在');
     if(request.method!==(isRead?'GET':'POST'))fail(405,'不支持此请求方式');

@@ -1,0 +1,9 @@
+{
+  "name": "class-conduct",
+  "transport": "streamable-http",
+  "url": "https://conduct.example/api/agent/v1/mcp",
+  "headers": {
+    "Authorization": "Bearer <在网页「个人设置 -> 接入令牌」签发的个人令牌>"
+  },
+  "notes": "适用于手机端支持远程 MCP 的 AI 客户端与云端 Personal Agent，无需本地电脑开机。建议为 commit_write 开启调用前人工确认。"
+}
