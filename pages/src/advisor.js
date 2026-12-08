@@ -114,6 +114,7 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
   const readPaths=new Set(['/api/bootstrap','/api/me','/api/semesters','/api/summary','/api/records','/api/conduct-notice','/api/cadres','/api/cadres/history','/api/attendance']);
   function authorize(request,user,path){
     if(user.role!=='advisor')return;
+    if(path==='/api/feedback'&&['GET','POST'].includes(request.method))return;
     if(request.method==='POST'&&['/api/class-report','/api/cadres/manage','/api/records','/api/attendance'].includes(path))return;
     if(request.method==='POST'&&/^\/api\/(records|attendance)\/[^/]+$/.test(path))return;
     if(request.method==='GET'&&/^\/api\/attendance\/[^/]+\/history$/.test(path))return;
