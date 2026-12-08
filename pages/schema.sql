@@ -147,8 +147,8 @@ CREATE TABLE IF NOT EXISTS advisor_record_operators (
 );
 CREATE VIEW IF NOT EXISTS effective_audit_logs AS
  SELECT a.id,a.entity_type,a.entity_id,a.semester_id,a.student_id,a.action,a.before_data,a.after_data,
- COALESCE(o.advisor_id,a.operator_id) AS operator_id,
- COALESCE(o.advisor_name,a.operator_name_snapshot) AS operator_name_snapshot,
+ COALESCE(o.advisor_id,CASE WHEN a.entity_type='agent_batch' AND json_valid(a.after_data) THEN json_extract(a.after_data,'$.operator.id') END,a.operator_id) AS operator_id,
+ COALESCE(o.advisor_name,CASE WHEN a.entity_type='agent_batch' AND json_valid(a.after_data) THEN json_extract(a.after_data,'$.operator.name') END,a.operator_name_snapshot) AS operator_name_snapshot,
  a.operation_reason,a.operated_at,a.request_id
  FROM audit_logs a LEFT JOIN advisor_record_operators o
  ON o.entity_type=a.entity_type AND o.entity_id=a.entity_id
@@ -276,7 +276,7 @@ CREATE TRIGGER attendance_insert_guard BEFORE INSERT ON attendance_records BEGIN
  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM users WHERE id=NEW.updated_by AND role IN ('admin','cadre') AND status='enabled' AND must_change_password=0) THEN RAISE(ABORT,'FORBIDDEN') END;
  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM semester_students m JOIN semesters s ON s.id=m.semester_id WHERE m.id=NEW.semester_student_id AND s.status='current' AND (NEW.occurred_on BETWEEN s.start_date AND s.end_date OR (length(NEW.occurred_on) BETWEEN 3 AND 30 AND NEW.occurred_on GLOB '*期间') OR NEW.occurred_on GLOB '[1-9]月' OR NEW.occurred_on GLOB '1[0-2]月')) THEN RAISE(ABORT,'SEMESTER_OR_DATE') END;
  SELECT CASE WHEN NOT ((json_array_length(NEW.periods)=1 AND json_type(NEW.periods,'$[0]')='text' AND length(json_extract(NEW.periods,'$[0]'))<=300) OR (NOT EXISTS(SELECT 1 FROM json_each(NEW.periods) WHERE type!='integer' OR value<1 OR value>30) AND (SELECT COUNT(DISTINCT value) FROM json_each(NEW.periods))=json_array_length(NEW.periods))) THEN RAISE(ABORT,'INVALID_ATTENDANCE') END;
- SELECT CASE WHEN NEW.duplicate_confirmed=0 AND EXISTS(SELECT 1 FROM attendance_records r WHERE r.semester_student_id=NEW.semester_student_id AND r.occurred_on=NEW.occurred_on AND r.status='valid' AND r.kind=NEW.kind AND r.periods=NEW.periods) THEN RAISE(ABORT,'ATTENDANCE_DUPLICATE') END;
+ SELECT CASE WHEN NEW.duplicate_confirmed=0 AND EXISTS(SELECT 1 FROM attendance_records r WHERE r.semester_student_id=NEW.semester_student_id AND r.occurred_on=NEW.occurred_on AND r.status='valid' AND r.kind=NEW.kind AND (r.periods=NEW.periods OR (CASE WHEN json_type(r.periods,'$[0]')='integer' THEN '第'||(SELECT group_concat(value,'、') FROM json_each(r.periods))||'节' ELSE trim(json_extract(r.periods,'$[0]')) END)=(CASE WHEN json_type(NEW.periods,'$[0]')='integer' THEN '第'||(SELECT group_concat(value,'、') FROM json_each(NEW.periods))||'节' ELSE trim(json_extract(NEW.periods,'$[0]')) END))) THEN RAISE(ABORT,'ATTENDANCE_DUPLICATE') END;
  SELECT CASE WHEN NEW.created_by!=NEW.updated_by OR NEW.status!='valid' OR NEW.version!=1 THEN RAISE(ABORT,'INVALID_ATTENDANCE') END;
 END;
 CREATE TRIGGER attendance_update_guard BEFORE UPDATE ON attendance_records BEGIN
@@ -288,7 +288,7 @@ CREATE TRIGGER attendance_update_guard BEFORE UPDATE ON attendance_records BEGIN
  SELECT CASE WHEN OLD.status='void' AND (NEW.kind!=OLD.kind OR NEW.occurred_on!=OLD.occurred_on OR NEW.periods!=OLD.periods OR NEW.reason_text!=OLD.reason_text) THEN RAISE(ABORT,'RESTORE_CONTENT_FIXED') END;
  SELECT CASE WHEN NEW.version!=OLD.version+1 THEN RAISE(ABORT,'STALE_ATTENDANCE') END;
  SELECT CASE WHEN NOT ((json_array_length(NEW.periods)=1 AND json_type(NEW.periods,'$[0]')='text' AND length(json_extract(NEW.periods,'$[0]'))<=300) OR (NOT EXISTS(SELECT 1 FROM json_each(NEW.periods) WHERE type!='integer' OR value<1 OR value>30) AND (SELECT COUNT(DISTINCT value) FROM json_each(NEW.periods))=json_array_length(NEW.periods))) THEN RAISE(ABORT,'INVALID_ATTENDANCE') END;
- SELECT CASE WHEN NEW.status='valid' AND NEW.duplicate_confirmed=0 AND EXISTS(SELECT 1 FROM attendance_records r WHERE r.id!=OLD.id AND r.semester_student_id=NEW.semester_student_id AND r.occurred_on=NEW.occurred_on AND r.status='valid' AND r.kind=NEW.kind AND r.periods=NEW.periods) THEN RAISE(ABORT,'ATTENDANCE_DUPLICATE') END;
+ SELECT CASE WHEN NEW.status='valid' AND NEW.duplicate_confirmed=0 AND EXISTS(SELECT 1 FROM attendance_records r WHERE r.id!=OLD.id AND r.semester_student_id=NEW.semester_student_id AND r.occurred_on=NEW.occurred_on AND r.status='valid' AND r.kind=NEW.kind AND (r.periods=NEW.periods OR (CASE WHEN json_type(r.periods,'$[0]')='integer' THEN '第'||(SELECT group_concat(value,'、') FROM json_each(r.periods))||'节' ELSE trim(json_extract(r.periods,'$[0]')) END)=(CASE WHEN json_type(NEW.periods,'$[0]')='integer' THEN '第'||(SELECT group_concat(value,'、') FROM json_each(NEW.periods))||'节' ELSE trim(json_extract(NEW.periods,'$[0]')) END))) THEN RAISE(ABORT,'ATTENDANCE_DUPLICATE') END;
 END;
 CREATE TRIGGER attendance_insert_log AFTER INSERT ON attendance_records BEGIN
  INSERT INTO audit_logs VALUES (

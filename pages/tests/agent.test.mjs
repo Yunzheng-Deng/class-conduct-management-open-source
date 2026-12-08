@@ -301,3 +301,108 @@ test('签发权限由角色决定，永久令牌可读取、限班、撤销和�
   await call('/api/password',{cookie:admin,data:{oldPassword:password,newPassword:'Revoked-Permanent-2026'}});
   await call(agent+'/students',{token:second.token,status:401});
 });
+
+test('等价课节（数字数组与文本）在批内、跨次提交及存量旧数据下均阻止重复扣分',async t=>{
+  const state=await fixture();t.after(()=>state.close());
+  const call=client(state.env),cadre=await login(call,'A002'),{token}=await issue(call,cadre);
+  const numLate={type:'attendance',action:'create',memberId:'Acurrent-alpha',date:day,kind:'late',periods:[3,4],deductionPoints:2};
+  const textLate={type:'attendance',action:'create',memberId:'Acurrent-alpha',date:day,kind:'late',timeText:'第3、4节',deductionPoints:2};
+  const commaLate={type:'attendance',action:'create',memberId:'Acurrent-alpha',date:day,kind:'late',timeText:' 第3,4节 ',deductionPoints:2};
+
+  // 1. 同一批内混用数字课节与等价文本
+  const batchDup=(await call(agent+'/preview',{token,status:409,data:operations(numLate,textLate)})).value;
+  assert.equal(batchDup.code,'BATCH_DUPLICATE');
+  const batchDupComma=(await call(agent+'/preview',{token,status:409,data:operations(numLate,commaLate)})).value;
+  assert.equal(batchDupComma.code,'BATCH_DUPLICATE');
+
+  // 2. 先提交数字课节，再提交等价文本被拒且只扣一次分
+  const {value:p1}=await call(agent+'/preview',{token,status:201,data:operations(numLate)});
+  await call(agent+'/commit',{token,data:{previewId:p1.previewId,confirmed:true}});
+  const dupAfter=(await call(agent+'/preview',{token,status:409,data:operations(textLate)})).value;
+  assert.equal(dupAfter.code,'ATTENDANCE_DUPLICATE');
+  const dupAfterComma=(await call(agent+'/preview',{token,status:409,data:operations(commaLate)})).value;
+  assert.equal(dupAfterComma.code,'ATTENDANCE_DUPLICATE');
+  assert.equal((await call(agent+'/scores?student=A003',{token})).value.summary[0].total,2880);
+
+  // 3. 模拟旧库中已存在的原始数字 JSON 数组 '[1,2]'，再提交文本 '第1、2节' 在应用层与触发器均被拒
+  const legacyTime='2026-10-12T01:00:00.000Z';
+  state.env.DB.sqlite.prepare(`INSERT INTO attendance_records
+    (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths)
+    VALUES ('legacy-1','legacy-sub','Acurrent-beta','late',?,'[1,2]','','valid',1,'Acadre-user',?,'Acadre-user',?,NULL,'旧版导入',0,20)`).run(day,legacyTime,legacyTime);
+  const legacyDup=(await call(agent+'/preview',{token,status:409,data:operations({
+    type:'attendance',action:'create',memberId:'Acurrent-beta',date:day,kind:'late',timeText:'第1、2节',deductionPoints:2
+  })})).value;
+  assert.equal(legacyDup.code,'ATTENDANCE_DUPLICATE');
+  assert.throws(()=>{
+    state.env.DB.sqlite.prepare(`INSERT INTO attendance_records
+      (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths)
+      VALUES ('legacy-2','legacy-sub-2','Acurrent-beta','late',?,'["第1、2节"]','','valid',1,'Acadre-user',?,'Acadre-user',?,NULL,'直插测试',0,20)`).run(day,legacyTime,legacyTime);
+  },/ATTENDANCE_DUPLICATE/);
+});
+
+test('账号停用重启用与班干降级后，旧永久令牌保持永久失效不复活',async t=>{
+  const state=await fixture();t.after(()=>state.close());
+  const call=client(state.env),admin=await login(call,'A001'),cadre=await login(call,'A002'),advisor=await login(call,'T-ADVISOR');
+  const perm=(await call('/api/agent-tokens',{cookie:cadre,status:201,data:{action:'issue',label:'永久班委',days:null}})).value;
+  await call(agent+'/students',{token:perm.token});
+
+  // 停用账号 -> 401；重新启用 -> 旧永久令牌仍为 401，不能复活读写
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'status',status:'disabled',explanation:'停用核验'}});
+  await call(agent+'/students',{token:perm.token,status:401});
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'status',status:'enabled',explanation:'恢复核验'}});
+  await call(agent+'/students',{token:perm.token,status:401});
+  await call(agent+'/preview',{token:perm.token,status:401,data:operations(late)});
+
+  // 重新登录签发新令牌后降级为学生再恢复班干 -> 旧写令牌仍永久失效
+  const cadre2=await login(call,'A002');
+  const perm2=(await call('/api/agent-tokens',{cookie:cadre2,status:201,data:{action:'issue',label:'降级测试',days:null}})).value;
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'role',role:'student'}});
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'role',role:'cadre',officeName:'学习委员'}});
+  await call(agent+'/preview',{token:perm2.token,status:401,data:operations(late)});
+
+  // 导员通过 /api/cadres/manage 降级班委 -> 旧写令牌同样永久失效
+  const perm3=(await call('/api/agent-tokens',{cookie:cadre2,status:201,data:{action:'issue',label:'导员降级测试',days:null}})).value;
+  const currentCadres=(await call('/api/cadres?class=10001',{cookie:advisor})).value.rows;
+  const cadreRow=currentCadres.find(row=>row.id==='Acadre-user');
+  await call('/api/cadres/manage?class=10001',{cookie:advisor,data:{
+    targetId:'Acadre-user',role:'student',submissionId:'demote-test-1',versions:{'Acadre-user':cadreRow.updated_at}
+  }});
+  await call(agent+'/preview',{token:perm3.token,status:401,data:operations(late)});
+});
+
+test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时事务原子回滚',async t=>{
+  const state=await fixture();t.after(()=>state.close());
+  const call=client(state.env),admin=await login(call,'A001'),advisor=await login(call,'T-ADVISOR');
+  const advTok=await issue(call,advisor,'write','?class=10001');
+
+  // 1. 导员提交批次 -> /api/logs 按导员筛选可查到，按班长筛选不会误归入
+  const {value:p1}=await call(agent+'/preview',{token:advTok.token,status:201,data:operations(late)});
+  await call(agent+'/commit',{token:advTok.token,data:{previewId:p1.previewId,confirmed:true}});
+  const advisorLogs=(await call('/api/logs?operator=advisor',{cookie:admin})).value.rows;
+  const batchLog=advisorLogs.find(row=>row.entity_type==='agent_batch'&&row.entity_id===p1.previewId);
+  assert(batchLog,'导员按 operator=advisor 应能查到 agent_batch 审计');
+  assert.equal(batchLog.operator_id,'advisor');
+  assert.equal(batchLog.operator_name_snapshot,'测试导员');
+  const adminLogs=(await call('/api/logs?operator=Aadmin-user',{cookie:admin})).value.rows;
+  assert(!adminLogs.some(row=>row.entity_type==='agent_batch'&&row.entity_id===p1.previewId),'导员批次不应误归到班长名下');
+  const viewRow=state.env.DB.sqlite.prepare("SELECT operator_id,operator_name_snapshot FROM effective_audit_logs WHERE entity_type='agent_batch' AND entity_id=?").get(p1.previewId);
+  assert.equal(viewRow.operator_id,'advisor');
+  assert.equal(viewRow.operator_name_snapshot,'测试导员');
+
+  // 2. 并发竞态模拟：在 commit 鉴权通过后、db.batch 执行前撤销导员班级授权 -> 事务原子回滚，零记录落库
+  const {value:p2}=await call(agent+'/preview',{token:advTok.token,status:201,data:operations(leave)});
+  const origBatch=state.env.DB.batch.bind(state.env.DB);
+  let revokedMidFlight=false;
+  state.env.DB.batch=async statements=>{
+    if(!revokedMidFlight&&statements.length>1){
+      revokedMidFlight=true;
+      state.env.DB.sqlite.prepare("DELETE FROM advisor_classes WHERE advisor_id='advisor' AND class_number='10001'").run();
+    }
+    return origBatch(statements);
+  };
+  await call(agent+'/commit',{token:advTok.token,status:401,data:{previewId:p2.previewId,confirmed:true}});
+  state.env.DB.batch=origBatch;
+  assert.equal(revokedMidFlight,true);
+  assert.equal(state.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM attendance_records').get().n,1);
+  assert.equal(state.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM agent_receipts').get().n,1);
+});

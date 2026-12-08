@@ -1,3 +1,4 @@
+import {attendancePeriodKey} from '../public/attendance-time.js';
 import {createMcpHandler,negotiateProtocol} from './mcp-core.js';
 
 const prefix='/api/agent/v1';
@@ -128,7 +129,7 @@ export function createAgentRoutes({
     if(left.student.member_id!==right.student.member_id||left.after.date!==right.after.date||right.after.status!=='valid')return false;
     if(left.type===right.type){
       if(left.type==='score')return left.after.reason===right.after.reason;
-      return left.after.kind===right.after.kind&&JSON.stringify(left.after.periods)===JSON.stringify(right.after.periods);
+      return left.after.kind===right.after.kind&&attendancePeriodKey(left.after.periods)===attendancePeriodKey(right.after.periods);
     }
     const attend=left.type==='attendance'?left.after:right.after;
     const score=left.type==='score'?left.after:right.after;
@@ -218,21 +219,30 @@ export function createAgentRoutes({
       writeAccess(latest.token,latest.user);
       const actor=await recordWriter(db,latest.user,staff,fail);
       const isAdvisor=latest.user.role==='advisor';
+      const advisorInSameDb=isAdvisor&&db===(env.ADVISOR_DB||env.DB);
       const receipt={previewId:id,classNumber:user.classNumber,semesterId:operations.semesterId,saved:plan.receiptRows.length,rows:plan.receiptRows};
       // The claim and business changes commit in one D1 transaction. A losing retry cannot write a second copy.
       const clock="strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+      const accountGuard=isAdvisor
+        ? (advisorInSameDb?`AND EXISTS(
+              SELECT 1 FROM advisor_accounts a JOIN advisor_classes c ON c.advisor_id=a.id
+              WHERE a.id=t.account_id AND c.class_number=t.class_number
+                AND a.status='enabled' AND a.must_change_password=0 AND a.password_hash=?
+            )`:'')
+        : `AND EXISTS(
+              SELECT 1 FROM users u WHERE u.id=t.account_id AND u.status='enabled' AND u.must_change_password=0
+                AND u.role IN ('admin','cadre') AND u.password_hash=?
+            )`;
+      const guardArgs=!isAdvisor||advisorInSameDb?[latest.user.password_hash]:[];
       await db.batch([
         stmt(db,`INSERT INTO agent_receipts (preview_id,response) VALUES (?,(
           SELECT ? FROM agent_previews p JOIN agent_tokens t ON t.id=p.token_id
           WHERE p.id=? AND p.token_id=? AND p.expires_at>${clock} AND p.operations IS NOT NULL
             AND t.scope='write' AND t.revoked_at IS NULL AND t.expires_at>${clock}
             AND t.class_number=? AND t.account_type=? AND t.account_id=? AND t.password_fingerprint=?
-            ${isAdvisor?'':`AND EXISTS(
-              SELECT 1 FROM users u WHERE u.id=t.account_id AND u.status='enabled' AND u.must_change_password=0
-                AND u.role IN ('admin','cadre') AND u.password_hash=?
-            )`}
+            ${accountGuard}
         ))`,[id,JSON.stringify(receipt),id,token.id,user.classNumber,isAdvisor?'advisor':'class',latest.user.id,
-          await digest(latest.user.password_hash),...(isAdvisor?[]:[latest.user.password_hash])]),
+          await digest(latest.user.password_hash),...guardArgs]),
         ...plan.statements,
         audit(db,actor,'agent_batch',id,'agent_batch',null,{...receipt,operator:{id:latest.user.id,role:latest.user.role,name:latest.user.name}},'接入程序确认写入',null,operations.semesterId),
         stmt(db,'UPDATE agent_previews SET operations=NULL,fingerprint=NULL WHERE id=?',[id])

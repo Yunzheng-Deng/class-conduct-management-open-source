@@ -1,6 +1,6 @@
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
 import {recordDateOrder} from './record-order.js';
-import {attendanceTimeText} from '../public/attendance-time.js';
+import {attendancePeriodKey,attendanceTimeText} from '../public/attendance-time.js';
 import {createAttendanceScoring} from './attendance-scoring.js';
 import {isDateLabel} from '../public/record-date.js';
 export function createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date,body,freeReason,studentFilter}){
@@ -11,11 +11,12 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     let periods;
     if(Object.hasOwn(data,'timeText')||!Object.hasOwn(data,'periods')){
       const text=data.timeText??'';if(typeof text!=='string'||text.length>300)fail(400,'时间／课节说明不能超过300字');
-      periods=JSON.stringify([text]);
+      periods=JSON.stringify([attendancePeriodKey([text])]);
     }else{
-      // Compatibility with older open pages; the new form never parses lesson numbers.
+      // Compatibility with older open pages; normalize numeric lessons to canonical text.
       if(!Array.isArray(data.periods)||!data.periods.length||data.periods.length>30||data.periods.some(n=>!Number.isInteger(n)||n<1||n>30))fail(400,'旧版考勤内容无效，请刷新页面后填写时间说明');
-      periods=JSON.stringify([...new Set(data.periods)].sort((a,b)=>a-b));
+      const sorted=[...new Set(data.periods)].sort((a,b)=>a-b);
+      periods=JSON.stringify([attendanceTimeText(sorted)]);
     }
     const points=data.kind==='leave'?0:data.deductionPoints;
     if(typeof points!=='number'||!Number.isFinite(points)||points<0||points>10000||Math.abs(points*10-Math.round(points*10))>1e-8)fail(400,'请填写本次扣分，最多1位小数；不扣分时填写0');
@@ -23,10 +24,11 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
   }
   async function warn(db,members,values,data,excluded=''){
     const slots=members.map(()=>'?').join(',');
+    const targetKey=attendancePeriodKey(values.periods);
     const queries=[stmt(db,`SELECT r.id,r.kind,r.occurred_on,r.periods,m.name_snapshot AS name FROM attendance_records r
       JOIN semester_students m ON m.id=r.semester_student_id
-      WHERE r.semester_student_id IN (${slots}) AND r.kind=? AND r.occurred_on=? AND r.status='valid' AND r.id!=? AND r.periods=?`,
-      [...members,values.kind,values.occurredOn,excluded,values.periods])];
+      WHERE r.semester_student_id IN (${slots}) AND r.kind=? AND r.occurred_on=? AND r.status='valid' AND r.id!=?`,
+      [...members,values.kind,values.occurredOn,excluded])];
     if(values.deduction>0){
       queries.push(stmt(db,`SELECT r.id,r.occurred_on,m.name_snapshot AS name,r.score_tenths FROM score_records r
         JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
@@ -34,7 +36,8 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
         AND substr(r.submission_id,1,11)!='attendance:'`,[...members,values.occurredOn,values.kind==='late'?'迟到':'旷课']));
     }
     const [attendance,score]=await db.batch(queries);
-    const existing=[...attendance.results,...(score?.results||[]).map(r=>({...r,kind:values.kind,periods:JSON.stringify([`已存在手工${r.score_tenths/10}分记录；继续会另计本次考勤扣分`])}))];
+    const matchedAttendance=attendance.results.filter(r=>attendancePeriodKey(r.periods)===targetKey);
+    const existing=[...matchedAttendance,...(score?.results||[]).map(r=>({...r,kind:values.kind,periods:JSON.stringify([`已存在手工${r.score_tenths/10}分记录；继续会另计本次考勤扣分`])}))];
     if(existing.length&&data.confirmDuplicate!==true)fail(409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE',duplicates:existing});
   }
   async function list(db,user,params,selected,studentIds){

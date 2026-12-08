@@ -397,6 +397,13 @@ async function manageUser(db, actor, id, data) {
     after = { name };
   } else fail(400, '未知账号操作');
   if(data.action!=='role') statements.push(stmt(db,'UPDATE sessions SET revoked_at=? WHERE user_id=?',[t,id]));
+  const revokeAllTokens=data.action==='reset'||(data.action==='status'&&data.status==='disabled');
+  const revokeWriteTokens=data.action==='role'&&data.role==='student';
+  if((revokeAllTokens||revokeWriteTokens)&&await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])){
+    statements.push(stmt(db,revokeAllTokens
+      ? "UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND revoked_at IS NULL"
+      : "UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND scope='write' AND revoked_at IS NULL",[t,id]));
+  }
   statements.push(audit(db,actor,'user',id,data.action,before,after,explanation,target.student_id));
   await db.batch(statements); return json(result);
 }
@@ -476,7 +483,17 @@ async function logs(db, user, params) {
   if (params.get('to')) { const end = new Date(date(params.get('to')) + 'T00:00:00+08:00'); end.setUTCDate(end.getUTCDate()+1); wheres.push('operated_at<?'); args.push(end.toISOString()); }
   const where = wheres.length ? ' WHERE ' + wheres.join(' AND ') : '';
   const page = Math.max(1, Math.min(100000, Number(params.get('page')) || 1));
-  const logSource="(SELECT * FROM effective_audit_logs UNION ALL\n    SELECT id,'user' AS entity_type,target_id AS entity_id,NULL AS semester_id,\n      student_id,'role' AS action,before_data,after_data,advisor_id AS operator_id,\n      advisor_name AS operator_name_snapshot,operation_reason,operated_at,id AS request_id\n    FROM cadre_management_logs) AS audit_logs";
+  const logSource=`(SELECT id,entity_type,entity_id,semester_id,student_id,action,before_data,after_data,
+      CASE WHEN entity_type='agent_batch' AND json_valid(after_data) AND json_extract(after_data,'$.operator.id') IS NOT NULL
+        THEN json_extract(after_data,'$.operator.id') ELSE operator_id END AS operator_id,
+      CASE WHEN entity_type='agent_batch' AND json_valid(after_data) AND json_extract(after_data,'$.operator.name') IS NOT NULL
+        THEN json_extract(after_data,'$.operator.name') ELSE operator_name_snapshot END AS operator_name_snapshot,
+      operation_reason,operated_at,request_id
+    FROM effective_audit_logs UNION ALL
+    SELECT id,'user' AS entity_type,target_id AS entity_id,NULL AS semester_id,
+      student_id,'role' AS action,before_data,after_data,advisor_id AS operator_id,
+      advisor_name AS operator_name_snapshot,operation_reason,operated_at,id AS request_id
+    FROM cadre_management_logs) AS audit_logs`;
   const count = await first(db, 'SELECT COUNT(*) AS n FROM '+logSource + where, args);
   const rows = await all(db, `SELECT audit_logs.*,
     CASE WHEN action='void' AND json_valid(after_data) THEN CASE

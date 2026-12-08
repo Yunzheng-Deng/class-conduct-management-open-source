@@ -6,3 +6,11 @@ export function attendanceTimeText(value){
   if(periods.length===1&&typeof periods[0]==='string')return periods[0];
   return periods.every(Number.isInteger)?`第${periods.join('、')}节`:'';
 }
+export function attendancePeriodKey(value){
+  const text=attendanceTimeText(value).trim();
+  const match=/^第\s*(\d+(?:\s*[、,，]\s*\d+)*)\s*节$/.exec(text);
+  if(!match)return text;
+  const numbers=[...new Set(match[1].split(/[、,，]/).map(item=>Number(item.trim())))];
+  if(numbers.some(n=>!Number.isInteger(n)||n<1||n>30))return text;
+  return `第${numbers.sort((a,b)=>a-b).join('、')}节`;
+}
