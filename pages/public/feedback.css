@@ -1,7 +1,7 @@
-.feedback-compose { max-width: 960px; }
+.feedback-compose { width: 100%; min-width: 0; }
 .feedback-compose textarea { resize: vertical; min-height: 140px; }
 .feedback-error { color: var(--color-danger); margin: 12px 0 0; }
-.feedback-history { max-width: 960px; }
+.feedback-history { width: 100%; min-width: 0; }
 .feedback-toolbar,.feedback-item-head,.feedback-pagination { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .feedback-toolbar { flex-wrap: wrap; margin: 28px 0 16px; }
 .feedback-toolbar h2 { margin: 0; }
