@@ -1,4 +1,5 @@
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
+import {createFeedbackRoutes} from './feedback.js';
 import {isAgentClass,createAgentRoutes} from './agent.js';
 import {createAdvisorCadres} from './advisor-cadres.js';
 import {createAdvisorAccess} from './advisor.js';
@@ -512,6 +513,7 @@ async function logs(db, user, params) {
   return { rows, count: count.n, page };
 }
 
+const feedbackRoutes=createFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid});
 const advisorCadres=createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,now,offices:OFFICES});
 const advisorAccess=createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword,verifyPassword,digest,sessionCookie,publicUser,passwordPolicy,body,now,hours,uuid,hex});
 const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter});
@@ -588,6 +590,7 @@ async function route(request, env) {
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
   if(path==='/api/agent-tokens')return agent.manageTokens(request,env,db,user,url);
   advisorAccess.authorize(request,user,path);
+  if(path==='/api/feedback'||path.startsWith('/api/feedback/'))return feedbackRoutes(request,db,user,url);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});
   }
@@ -659,11 +662,13 @@ async function route(request, env) {
     const includeCadreLogs=hasCadreLogs&&await first(db,'SELECT id FROM cadre_management_logs LIMIT 1',[]);
     const includeRecordOperators=await first(db,'SELECT entity_id FROM advisor_record_operators LIMIT 1',[]);
     const includeCountImports=await first(db,'SELECT id FROM attendance_count_imports LIMIT 1',[]);
-    const version=includeCountImports?10:includeRecordOperators?9:includeCadreLogs?8:includeAdvisors?7:6;
+    const includeFeedback=await first(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='feedback'",[]);
+    const version=includeFeedback?11:includeCountImports?10:includeRecordOperators?9:includeCadreLogs?8:includeAdvisors?7:6;
     if(includeAdvisors)tables.push('advisor_accounts','advisor_classes','advisor_audit_logs');
     if(includeCadreLogs)tables.push('cadre_management_logs');
     if(includeRecordOperators)tables.push('advisor_record_operators');
     if(includeCountImports)tables.push('attendance_count_imports');
+    if(includeFeedback)tables.push('feedback','feedback_events');
     await audit(db,user,'backup',uuid(),'backup',null,{version},'下载完整备份').run();
     // Sessions expire on restore. Advisor accounts and class grants remain together.
     const results = await db.batch(tables.map(name => stmt(db, 'SELECT * FROM '+name)));
