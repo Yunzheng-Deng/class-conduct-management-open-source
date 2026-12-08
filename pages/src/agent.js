@@ -1,6 +1,7 @@
 const prefix='/api/agent/v1';
 const previewMinutes=15;
 const maxOperations=12;
+const permanentExpiry='9999-12-31T23:59:59.999Z';
 const classBindings={'10001':'DB','10002':'DB_10002'};
 export const isAgentClass=number=>Object.hasOwn(classBindings,number);
 const canWriteAgent=user=>['admin','cadre','advisor'].includes(user.role)&&!user.must_change_password;
@@ -33,7 +34,7 @@ export function createAgentRoutes({
       const rows=await all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
         WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
           AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,await digest(user.password_hash)]);
-      return json({rows,writeAllowed:canWriteAgent(user)});
+      return json({rows:rows.map(row=>({...row,permanent:row.expires_at===permanentExpiry})),writeAllowed:canWriteAgent(user)});
     }
     const data=await body(request);
     if(data.action==='revoke'){
@@ -46,15 +47,16 @@ export function createAgentRoutes({
     fields(data,['action','label','scope','days']);
     if(data.action!=='issue')fail(400,'未知令牌操作');
     const label=clean(data.label,'名称',60);
-    if(!['read','write'].includes(data.scope))fail(400,'请选择只读或读写权限');
-    if(data.scope==='write'&&!canWriteAgent(user))fail(403,'此账号只能签发只读令牌');
-    if(!Number.isInteger(data.days)||data.days<1||data.days>30)fail(400,'有效期须为1至30天');
-    const id=uuid(),expiresAt=hours(data.days*24);
+    const scope=canWriteAgent(user)?'write':'read';
+    if(Object.hasOwn(data,'scope')&&data.scope!==scope)fail(403,'该账号的令牌权限由系统分配');
+    const permanent=data.days===null;
+    if(!permanent&&(!Number.isInteger(data.days)||data.days<1||data.days>30))fail(400,'有效期须为1至30天或永久');
+    const id=uuid(),expiresAt=permanent?permanentExpiry:hours(data.days*24);
     const token=`conduct_v1_${user.classNumber}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
     await stmt(db,`INSERT INTO agent_tokens
       (id,class_number,account_type,account_id,token_hash,password_fingerprint,label,scope,created_at,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,...owner,await digest(token),await digest(user.password_hash),label,data.scope,t,expiresAt]).run();
-    return json({id,label,scope:data.scope,expiresAt,token},201);
+      VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,...owner,await digest(token),await digest(user.password_hash),label,scope,t,expiresAt]).run();
+    return json({id,label,scope,expiresAt,permanent,token},201);
   }
 
   async function authenticate(request,env,requestedClass){

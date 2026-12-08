@@ -30,8 +30,8 @@ async function login(call,studentNo){
   const {response}=await call('/api/login',{cookie:'logged_out=1',data:{studentNo,password}});
   return response.headers.get('set-cookie').split(';')[0];
 }
-async function issue(call,cookie,scope='write',params=''){
-  const {value}=await call('/api/agent-tokens'+params,{cookie,status:201,data:{action:'issue',label:'本地验收',scope,days:7}});
+async function issue(call,cookie,scope,params=''){
+  const {value}=await call('/api/agent-tokens'+params,{cookie,status:201,data:{action:'issue',label:'本地验收',...(scope===undefined?{}:{scope}),days:7}});
   return value;
 }
 const late={type:'attendance',action:'create',memberId:'Acurrent-alpha',date:day,kind:'late',timeText:'上午第一大节',deductionPoints:2};
@@ -43,7 +43,9 @@ test('主班级令牌可查询本班，学生只能查询本人',async t=>{
   const state=await fixture({upgrade:true});t.after(()=>state.close());
   const call=client(state.env);
   const cadre=await login(call,'A002'),student=await login(call,'A003');
-  const first=await issue(call,cadre,'read'),own=await issue(call,student,'read');
+  const first=await issue(call,cadre),own=await issue(call,student);
+  assert.equal(first.scope,'write');
+  assert.equal(own.scope,'read');
   assert(!JSON.stringify((await call('/api/agent-tokens',{cookie:cadre})).value).includes(first.token));
   const stored=state.env.DB.sqlite.prepare('SELECT token_hash FROM agent_tokens WHERE id=?').get(first.id);
   assert.equal(stored.token_hash,await digest(first.token));
@@ -221,8 +223,9 @@ test('无效行拒绝整批，事务中途失败回滚正式记录、分数、�
 test('过期、撤销、跨令牌提交和账号降级被拒绝，旧预览不能覆盖网页修改',async t=>{
   const state=await fixture();t.after(()=>state.close());
   const call=client(state.env),cadre=await login(call,'A002'),student=await login(call,'A003');
-  const write=await issue(call,cadre),read=await issue(call,cadre,'read'),alternate=await issue(call,cadre);
+  const write=await issue(call,cadre),read=await issue(call,cadre),alternate=await issue(call,cadre);
   const sqlite=state.env.DB.sqlite;
+  sqlite.prepare("UPDATE agent_tokens SET scope='read' WHERE id=?").run(read.id);
   await call('/api/agent-tokens',{cookie:student,status:403,data:{action:'issue',label:'测试',scope:'write',days:1}});
   await call('/api/agent-tokens',{cookie:student,status:404,data:{action:'revoke',id:write.id}});
   await call('/api/agent-tokens',{token:write.token,status:403,data:{action:'issue',label:'测试',scope:'write',days:1}});
@@ -271,4 +274,30 @@ test('Node CLI 通过 HTTP 查询、预览和确认，并返回稳定的回执',
   assert.equal(committed.saved,2);
   assert.deepEqual(await cli(['commit','--preview',previewId,'--confirm']),committed);
   assert.equal((await call('/api/attendance',{cookie})).value.count,2);
+});
+
+
+test('签发权限由角色决定，永久令牌可读取、限班、撤销和改密失效',async t=>{
+  const state=await fixture();t.after(()=>state.close());
+  const call=client(state.env),admin=await login(call,'A001'),student=await login(call,'A003');
+  const data={action:'issue',label:'永久测试',days:null};
+  await call('/api/agent-tokens',{cookie:admin,status:403,data:{...data,scope:'read'}});
+  await call('/api/agent-tokens',{cookie:student,status:403,data:{...data,scope:'write'}});
+  await call('/api/agent-tokens',{cookie:admin,status:400,data:{...data,days:0}});
+  const permanent=(await call('/api/agent-tokens',{cookie:admin,status:201,data})).value;
+  const finite=await issue(call,admin);
+  assert.equal(permanent.scope,'write');
+  assert.equal(permanent.permanent,true);
+  assert.equal(permanent.expiresAt,'9999-12-31T23:59:59.999Z');
+  assert.equal(finite.permanent,false);
+  const rows=(await call('/api/agent-tokens',{cookie:admin})).value.rows;
+  assert.equal(rows.find(row=>row.id===permanent.id).permanent,true);
+  assert.equal(rows.find(row=>row.id===finite.id).permanent,false);
+  await call(agent+'/students',{token:permanent.token});
+  await call(agent+'/students?class=10002',{token:permanent.token,status:403});
+  await call('/api/agent-tokens',{cookie:admin,data:{action:'revoke',id:permanent.id}});
+  await call(agent+'/students',{token:permanent.token,status:401});
+  const second=(await call('/api/agent-tokens',{cookie:admin,status:201,data})).value;
+  await call('/api/password',{cookie:admin,data:{oldPassword:password,newPassword:'Revoked-Permanent-2026'}});
+  await call(agent+'/students',{token:second.token,status:401});
 });

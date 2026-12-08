@@ -1,10 +1,8 @@
 export function openAgentTokens({user,api,esc,dateTime,openDialog,busy,toast}){
-  let canWrite=false;
   openDialog(`<h2>个人接入令牌</h2><p class="muted">软件技术 ${esc(user.classNumber)} 班</p>
     <form id="agent-token-form" autocomplete="off">
       <label for="agent-label">名称</label><input id="agent-label" name="label" required maxlength="60">
-      <label for="agent-scope">权限</label><select id="agent-scope" name="scope"><option value="read">只读</option></select>
-      <label for="agent-days">有效期</label><select id="agent-days" name="days"><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option></select>
+      <label for="agent-days">有效期</label><select id="agent-days" name="days"><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="permanent">永久</option></select>
       <button class="primary" type="submit">签发令牌</button>
     </form>
     <div id="agent-issued" hidden>
@@ -20,13 +18,10 @@ export function openAgentTokens({user,api,esc,dateTime,openDialog,busy,toast}){
   dialog.addEventListener('close',()=>{secret.value='';issued.hidden=true;},{once:true});
 
   async function load(){
-    const {rows,writeAllowed}=await api('/agent-tokens');
-    canWrite=writeAllowed===true;
+    const {rows}=await api('/agent-tokens');
     if(!isOpen())return;
-    const scope=form.elements.scope;
-    if(canWrite&&!scope.querySelector('option[value="write"]'))scope.add(new Option('读写','write'));
     list.innerHTML=rows.length?`<div class="table-wrap"><table><thead><tr><th>名称</th><th>权限</th><th>到期时间</th><th>操作</th></tr></thead>
-      <tbody>${rows.map(row=>`<tr><td>${esc(row.label)}</td><td>${row.scope==='write'?'读写':'只读'}</td><td>${esc(dateTime(row.expires_at))}</td>
+      <tbody>${rows.map(row=>`<tr><td>${esc(row.label)}</td><td>${row.scope==='write'?'读写':'只读'}</td><td>${row.permanent?'永久':esc(dateTime(row.expires_at))}</td>
         <td><button type="button" class="danger" data-revoke="${esc(row.id)}" aria-label="撤销 ${esc(row.label)}">撤销</button></td></tr>`).join('')}</tbody></table></div>`
       :'<p class="muted">暂无有效令牌。</p>';
   }
@@ -44,7 +39,9 @@ export function openAgentTokens({user,api,esc,dateTime,openDialog,busy,toast}){
     event.preventDefault();
     const values=new FormData(form);
     busy(form.querySelector('button[type=submit]'),async()=>{
-      const result=await api('/agent-tokens',{action:'issue',label:values.get('label'),scope:values.get('scope'),days:Number(values.get('days'))});
+      const duration=values.get('days');
+      const days=duration==='permanent'?null:Number(duration);
+      const result=await api('/agent-tokens',{action:'issue',label:values.get('label'),days});
       if(!isOpen())return;
       secret.value=result.token;issued.hidden=false;
       secret.focus();secret.select();
