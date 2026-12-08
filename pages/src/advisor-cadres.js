@@ -35,7 +35,8 @@ export function createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,
     }
     const before=[...changes.keys()].map(id=>snapshot(users.find(user=>user.id===id)));
     if(!data.versions||before.some(user=>data.versions[user.id]!==user.updated_at))fail(409,'班干职位已被更新，请刷新后重新设置');
-    const stamp=now();
+    const floor=before.map(user=>user.updated_at).filter(Boolean).sort().at(-1),rawStamp=now();
+    const stamp=floor&&rawStamp<=floor?new Date(Date.parse(floor)+1).toISOString():rawStamp;
     const after=[...changes.values()].map(user=>snapshot({...user,updated_at:stamp}));
     const title=user=>user.role==='admin'?'班长（团支书）':user.role==='cadre'?user.office_name:'学生';
     const reason=before.map(user=>user.name+'：'+title(user)+' → '+title(after.find(next=>next.id===user.id))).join('；');

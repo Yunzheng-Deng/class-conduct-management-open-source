@@ -26,11 +26,20 @@ export function createAgentRoutes({
     for(const key of Object.keys(data))if(!allowed.includes(key))fail(400,`不支持字段 ${key}`);
   }
 
-  async function advisorGrant(db,env,classNumber,advisorId){
+  async function advisorGrant(db,env,classNumber,advisorId,recoverUser=null){
     const sameDb=db===(env.ADVISOR_DB||env.DB);
     const hasTable=await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='advisor_class_grants'",[]);
     if(!hasTable)return {sameDb,required:true,grant:null};
-    const row=await first(db,'SELECT grant_version,active FROM advisor_class_grants WHERE class_number=? AND advisor_id=?',[classNumber,advisorId]);
+    const row=await first(db,'SELECT grant_version,active,updated_at FROM advisor_class_grants WHERE class_number=? AND advisor_id=?',[classNumber,advisorId]);
+    if(row&&row.active===0&&row.updated_at&&row.grant_version==='rotating:'+row.updated_at
+        &&recoverUser&&!recoverUser.must_change_password&&recoverUser.updated_at&&recoverUser.updated_at>=row.updated_at){
+      const nextVersion=uuid(),reopenAt=now();
+      const healed=await stmt(db,'UPDATE advisor_class_grants SET active=1,grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=0 AND grant_version=? AND updated_at=?',
+        [nextVersion,reopenAt,classNumber,advisorId,row.grant_version,row.updated_at]).run();
+      if(healed.meta.changes)return {sameDb,required:true,grant:{grant_version:nextVersion,active:1}};
+      const fresh=await first(db,'SELECT grant_version,active,updated_at FROM advisor_class_grants WHERE class_number=? AND advisor_id=?',[classNumber,advisorId]);
+      return {sameDb,required:true,grant:fresh&&fresh.active===1&&fresh.grant_version?fresh:null};
+    }
     return {sameDb,required:true,grant:row&&row.active===1&&row.grant_version?row:null};
   }
   async function tokenFingerprint(user,grantInfo){
@@ -66,7 +75,7 @@ export function createAgentRoutes({
     const accountType=user.role==='advisor'?'advisor':'class';
     const owner=[user.classNumber,accountType,user.id];
     const t=now();
-    const grantInfo=accountType==='advisor'?await advisorGrant(db,env,user.classNumber,user.id):null;
+    const grantInfo=accountType==='advisor'?await advisorGrant(db,env,user.classNumber,user.id,user):null;
     if(grantInfo?.required&&!grantInfo.grant)fail(403,'当前班库尚未配置有效的导员本地授权');
     const fingerprint=await tokenFingerprint(user,grantInfo);
     if(request.method==='GET'){

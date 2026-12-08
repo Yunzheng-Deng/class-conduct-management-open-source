@@ -3,6 +3,7 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
   const tokenFor=()=> 'advisor.'+hex(crypto.getRandomValues(new Uint8Array(32)));
   const store=env=>env.ADVISOR_DB||env.DB;
   const available=db=>first(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='advisor_accounts'",[]);
+  const nextTime=(...prevs)=>{const t=now(),floor=prevs.filter(Boolean).sort().at(-1);return floor&&t<=floor?new Date(Date.parse(floor)+1).toISOString():t;};
   async function classes(db,id){
     return (await all(db,'SELECT class_number FROM advisor_classes WHERE advisor_id=? ORDER BY class_number DESC',[id])).map(row=>row.class_number);
   }
@@ -53,47 +54,60 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
     return {user:profile(account,allowed,classNumber),db:classDb};
   }
   async function ownAction(request,env,user,path){
-    const db=store(env),t=now();
+    const db=store(env);
     if(path==='/api/logout'){
-      await stmt(db,'UPDATE advisor_sessions SET revoked_at=? WHERE id=?',[t,user.session_id]).run();
+      await stmt(db,'UPDATE advisor_sessions SET revoked_at=? WHERE id=?',[now(),user.session_id]).run();
       return json({saved:true},200,{'Set-Cookie':sessionCookie('',request,true)});
     }
     const data=await body(request),password=passwordPolicy(data.newPassword);
     if(!await verifyPassword(String(data.oldPassword||''),user.password_hash))fail(400,'原密码不正确');
     if(await verifyPassword(password,user.password_hash))fail(400,'新密码不能与原密码相同');
+    const t=nextTime(user.updated_at),freezeVersion='rotating:'+t;
     const token=tokenFor(),newHash=await hashPassword(password);
-    // Two-phase transition: freeze class grants & revoke advisor tokens first (blocking concurrent issue/commit),
-    // commit central password change, then reopen previously active class grants under fresh grant_version.
+    // Two-phase transition: freeze class grants under 'rotating:<t>' & revoke advisor tokens first
+    // (blocking concurrent issue/commit), commit central password change, then reopen with fresh grant_version.
     const boundClasses=await classes(db,user.id);
     const frozen=[];
-    for(const classNumber of boundClasses){
-      const classDb=classNumber==='10002'?env.DB_10002:env.DB;
-      if(!classDb)continue;
-      const [hasGrants,hasTokens]=await Promise.all([
-        first(classDb,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='advisor_class_grants'",[]),
-        first(classDb,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])
+    try{
+      for(const classNumber of boundClasses){
+        const classDb=classNumber==='10002'?env.DB_10002:env.DB;
+        if(!classDb)continue;
+        const [hasGrants,hasTokens]=await Promise.all([
+          first(classDb,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='advisor_class_grants'",[]),
+          first(classDb,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])
+        ]);
+        const sync=[];
+        if(hasGrants){
+          sync.push(stmt(classDb,"UPDATE advisor_class_grants SET active=0,grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND (active=1 OR (active=0 AND grant_version='rotating:'||updated_at))",[freezeVersion,t,classNumber,user.id]));
+        }
+        if(hasTokens){
+          sync.push(stmt(classDb,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE class_number=? AND account_type='advisor' AND account_id=? AND revoked_at IS NULL",[t,classNumber,user.id]));
+        }
+        if(sync.length){
+          const results=await classDb.batch(sync);
+          if(hasGrants&&results[0]?.meta?.changes)frozen.push({classNumber,classDb});
+        }
+      }
+      await db.batch([
+        stmt(db,'UPDATE advisor_accounts SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?',[newHash,t,user.id]),
+        stmt(db,'UPDATE advisor_sessions SET revoked_at=? WHERE advisor_id=?',[t,user.id]),
+        stmt(db,'INSERT INTO advisor_sessions VALUES (?,?,?,?,?,NULL)',[uuid(),user.id,await digest(token),t,hours(12)]),
+        stmt(db,'INSERT INTO advisor_audit_logs VALUES (?,?,?,?)',[uuid(),user.id,'password_change',t])
       ]);
-      const sync=[];
-      if(hasGrants){
-        sync.push(stmt(classDb,'UPDATE advisor_class_grants SET active=0,updated_at=? WHERE class_number=? AND advisor_id=? AND active=1',[t,classNumber,user.id]));
+    }catch(error){
+      const rollbackTime=nextTime(t);
+      for(const {classNumber,classDb} of frozen){
+        try{
+          await stmt(classDb,'UPDATE advisor_class_grants SET active=1,grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=0 AND grant_version=? AND updated_at=?',[uuid(),rollbackTime,classNumber,user.id,freezeVersion,t]).run();
+        }catch{}
       }
-      if(hasTokens){
-        sync.push(stmt(classDb,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE class_number=? AND account_type='advisor' AND account_id=? AND revoked_at IS NULL",[t,classNumber,user.id]));
-      }
-      if(sync.length){
-        const results=await classDb.batch(sync);
-        if(hasGrants&&results[0]?.meta?.changes)frozen.push({classNumber,classDb});
-      }
+      throw error;
     }
-    await db.batch([
-      stmt(db,'UPDATE advisor_accounts SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?',[newHash,t,user.id]),
-      stmt(db,'UPDATE advisor_sessions SET revoked_at=? WHERE advisor_id=?',[t,user.id]),
-      stmt(db,'INSERT INTO advisor_sessions VALUES (?,?,?,?,?,NULL)',[uuid(),user.id,await digest(token),t,hours(12)]),
-      stmt(db,'INSERT INTO advisor_audit_logs VALUES (?,?,?,?)',[uuid(),user.id,'password_change',t])
-    ]);
-    const reopenTime=now();
+    const reopenTime=nextTime(t);
     for(const {classNumber,classDb} of frozen){
-      await stmt(classDb,'UPDATE advisor_class_grants SET active=1,grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=0 AND updated_at=?',[uuid(),reopenTime,classNumber,user.id,t]).run();
+      try{
+        await stmt(classDb,'UPDATE advisor_class_grants SET active=1,grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=0 AND grant_version=? AND updated_at=?',[uuid(),reopenTime,classNumber,user.id,freezeVersion,t]).run();
+      }catch{}
     }
     return json({saved:true,user:publicUser({...user,must_change_password:0})},200,{'Set-Cookie':sessionCookie(token,request)});
   }

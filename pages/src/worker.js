@@ -12,6 +12,7 @@ import {isDateLabel} from '../public/record-date.js';
 const encoder = new TextEncoder();
 const MAX_BODY = 180000;
 const now = () => new Date().toISOString();
+const nextTime = (...prevs) => { const t = now(), floor = prevs.filter(Boolean).sort().at(-1); return floor && t <= floor ? new Date(Date.parse(floor) + 1).toISOString() : t; };
 const uuid = () => crypto.randomUUID();
 const hours = n => new Date(Date.now() + n * 3600000).toISOString();
 export class HttpError extends Error {
@@ -371,7 +372,7 @@ async function manageUser(db, actor, id, data) {
   const target = await first(db, 'SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id WHERE u.id=?', [id]);
   if (!target) fail(404, '账号不存在');
   if(actor.role!=='admin'&&(target.id===actor.id||target.role==='admin'||target.role==='cadre'&&target.office_name==='副班长'))fail(403,'班长和副班长职位由班长任免');
-  const t = now();
+  const t = nextTime(target.updated_at);
   let explanation;
   if(data.action!=='role') explanation=clean(data.explanation,'操作原因',500);
   const statements = []; let result = { saved: true }, after;
@@ -571,13 +572,17 @@ async function route(request, env) {
     const data = await body(request), password = passwordPolicy(data.newPassword);
     if (!(await verifyPassword(String(data.oldPassword || ''), user.password_hash))) fail(400, '原密码不正确');
     if (await verifyPassword(password, user.password_hash)) fail(400, '新密码不能与原密码相同');
-    const token=(isSecondClass?'10002.':'')+hex(crypto.getRandomValues(new Uint8Array(32))),t=now();
-    await db.batch([
+    const token=(isSecondClass?'10002.':'')+hex(crypto.getRandomValues(new Uint8Array(32))),t=nextTime(user.updated_at);
+    const statements=[
       stmt(db, 'UPDATE users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?', [await hashPassword(password), t, user.id]),
       stmt(db, 'UPDATE sessions SET revoked_at=? WHERE user_id=?', [t, user.id]),
       stmt(db, 'INSERT INTO sessions VALUES (?,?,?,?,?,NULL)', [uuid(),user.id,await digest(token),t,hours(12)]),
       audit(db, user, 'user', user.id, 'password_change', null, { passwordChanged: true }, '本人修改密码', user.student_id, null, t)
-    ]);
+    ];
+    if(await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])){
+      statements.push(stmt(db,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND revoked_at IS NULL",[t,user.id]));
+    }
+    await db.batch(statements);
     return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });

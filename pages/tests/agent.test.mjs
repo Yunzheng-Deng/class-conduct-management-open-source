@@ -655,9 +655,81 @@ test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时�
   assert.equal(state.env.DB_10002.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_tokens WHERE label='改密过渡期漏网令牌'").get().n,0);
   assert.equal(state.env.DB_10002.sqlite.prepare("SELECT active FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().active,1);
 
+  // 4c. 导员改密中心落库失败：自动回滚班库为 active=1 且换用新 grant_version，旧撤销令牌不可复活
+  const advLoginFail=await call('/api/login',{cookie:'logged_out=1',data:{studentNo:'T-ADVISOR',password:'Advisor-Final-Pass-2026'}});
+  const advCookieFail=advLoginFail.response.headers.get('set-cookie').split(';')[0];
+  const tokBeforeFail=await issue(call,advCookieFail,'write','?class=10002');
+  const grantBeforeFail=state.env.DB_10002.sqlite.prepare("SELECT grant_version FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().grant_version;
+  const origCentralFail=state.env.DB.batch.bind(state.env.DB);
+  state.env.DB.batch=async()=>{state.env.DB.batch=origCentralFail;throw Error('simulated central D1 outage');};
+  await call('/api/password',{cookie:advCookieFail,status:500,data:{oldPassword:'Advisor-Final-Pass-2026',newPassword:'Advisor-Rollback-Pass-2026'}});
+  const afterRollback=state.env.DB_10002.sqlite.prepare("SELECT active,grant_version FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get();
+  assert.equal(afterRollback.active,1);
+  assert.notEqual(afterRollback.grant_version,grantBeforeFail);
+  await call(agent+'/students',{token:tokBeforeFail.token,status:401});
+
+  // 4d. 中心失败且回滚也瞬断：残留 rotating 冻结态对令牌管理保持 fail-closed（403），重试改密后自动恢复 active=1
+  const origCentralFail2=state.env.DB.batch.bind(state.env.DB);
+  const origPrepareB=state.env.DB_10002.prepare.bind(state.env.DB_10002);
+  let blockRollback=false;
+  state.env.DB.batch=async()=>{state.env.DB.batch=origCentralFail2;blockRollback=true;throw Error('simulated central outage 2');};
+  state.env.DB_10002.prepare=sql=>{
+    if(blockRollback&&sql.includes('SET active=1,grant_version=?')){
+      blockRollback=false;state.env.DB_10002.prepare=origPrepareB;
+      return {bind(){return {run:async()=>{throw Error('simulated rollback outage');}};}};
+    }
+    return origPrepareB(sql);
+  };
+  await call('/api/password',{cookie:advCookieFail,status:500,data:{oldPassword:'Advisor-Final-Pass-2026',newPassword:'Advisor-Retry-Pass-2026'}});
+  state.env.DB_10002.prepare=origPrepareB;
+  const stuckGrant=state.env.DB_10002.sqlite.prepare("SELECT active,grant_version,updated_at FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get();
+  assert.equal(stuckGrant.active,0);
+  assert.equal(stuckGrant.grant_version,'rotating:'+stuckGrant.updated_at);
+  await call('/api/agent-tokens?class=10002',{cookie:advCookieFail,status:403});
+  const retryRes=await call('/api/password',{cookie:advCookieFail,data:{oldPassword:'Advisor-Final-Pass-2026',newPassword:'Advisor-Retry-Pass-2026'}});
+  const advCookieRetry=retryRes.response.headers.get('set-cookie').split(';')[0];
+  assert.equal(state.env.DB_10002.sqlite.prepare("SELECT active FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().active,1);
+
+  // 4e. 中心改密成功但 Phase 3 解冻瞬断：仍返回 200 新会话，后续管理令牌按已提交的中心时间戳原子自愈并可正常签发
+  const origPrepareB2=state.env.DB_10002.prepare.bind(state.env.DB_10002);
+  let blockReopen=true;
+  state.env.DB_10002.prepare=sql=>{
+    if(blockReopen&&sql.includes('SET active=1,grant_version=?')){
+      blockReopen=false;state.env.DB_10002.prepare=origPrepareB2;
+      return {bind(){return {run:async()=>{throw Error('simulated phase3 reopen outage');}};}};
+    }
+    return origPrepareB2(sql);
+  };
+  const p3Res=await call('/api/password',{cookie:advCookieRetry,data:{oldPassword:'Advisor-Retry-Pass-2026',newPassword:'Advisor-SelfHeal-Pass-2026'}});
+  state.env.DB_10002.prepare=origPrepareB2;
+  const advCookieHealed=p3Res.response.headers.get('set-cookie').split(';')[0];
+  assert.equal(state.env.DB_10002.sqlite.prepare("SELECT active FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().active,0);
+  await call('/api/agent-tokens?class=10002',{cookie:advCookieHealed});
+  assert.equal(state.env.DB_10002.sqlite.prepare("SELECT active FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().active,1);
+  const healedTok=await issue(call,advCookieHealed,'write','?class=10002');
+  await call(agent+'/students',{token:healedTok.token});
+
+  // 4f. 改密冻结期间管理员手动撤权（修改 updated_at）：Phase 3 解冻与自愈均不得覆盖管理员撤权
+  const origCentralAdminRevoke=state.env.DB.batch.bind(state.env.DB);
+  let adminRevokedMid=false;
+  state.env.DB.batch=async statements=>{
+    if(!adminRevokedMid){
+      adminRevokedMid=true;
+      state.env.DB.batch=origCentralAdminRevoke;
+      const g=state.env.DB_10002.sqlite.prepare("SELECT updated_at FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get();
+      const later=new Date(Date.parse(g.updated_at)+1000).toISOString();
+      state.env.DB_10002.sqlite.prepare("UPDATE advisor_class_grants SET active=0,updated_at=? WHERE class_number='10002' AND advisor_id='advisor'").run(later);
+    }
+    return origCentralAdminRevoke(statements);
+  };
+  const afterAdminRevoke=await call('/api/password',{cookie:advCookieHealed,data:{oldPassword:'Advisor-SelfHeal-Pass-2026',newPassword:'Advisor-AdminRevoke-Pass-2026'}});
+  const advCookieNew=afterAdminRevoke.response.headers.get('set-cookie').split(';')[0];
+  assert.equal(adminRevokedMid,true);
+  assert.equal(state.env.DB_10002.sqlite.prepare("SELECT active FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().active,0);
+  await call('/api/agent-tokens?class=10002',{cookie:advCookieNew,status:403});
+  await call(agent+'/students',{token:healedTok.token,status:401});
+
   // 5. 主库无本地 advisor_class_grants 行时严格 fail-closed（403），不回退到无版本指纹
-  const advLoginRes=await call('/api/login',{cookie:'logged_out=1',data:{studentNo:'T-ADVISOR',password:'Advisor-Final-Pass-2026'}});
-  const advCookieNew=advLoginRes.response.headers.get('set-cookie').split(';')[0];
   state.env.DB.sqlite.prepare("INSERT OR REPLACE INTO advisor_classes VALUES ('advisor','10001')").run();
   state.env.DB.sqlite.prepare("DELETE FROM advisor_class_grants WHERE class_number='10001' AND advisor_id='advisor'").run();
   await call('/api/agent-tokens?class=10001',{cookie:advCookieNew,status:403});

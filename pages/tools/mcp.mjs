@@ -90,7 +90,7 @@ export function startStdioServer({stdin=process.stdin,stdout=process.stdout,env=
   });
   stdin.on('end',()=>{
     queue.finally(()=>{
-      if(stdin===process.stdin)process.exit(0);
+      if(stdin===process.stdin)process.exitCode=0;
     });
   });
 }
