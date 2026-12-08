@@ -1,0 +1,22 @@
+/* One travelling lens, rather than a separate background on every button. */
+.shell .nav.liquid-nav-ready { position: relative; isolation: isolate; }
+.shell .nav.liquid-nav-ready button[data-nav] { z-index: 1; border-radius: 999px; }
+.shell .nav.liquid-nav-ready button[data-nav].active,
+.shell .nav.liquid-nav-ready button[data-nav].active:hover { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; transform: none; }
+.shell .nav.liquid-nav-ready button[data-nav].active::before,
+.shell .nav.liquid-nav-ready button[data-nav].active::after { display: none; }
+.shell .nav .nav-liquid-lens {
+ position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; margin: 0; border-radius: 999px; transform-origin: 0 0;
+ border: 1px solid rgba(255,255,255,.96);
+ background: linear-gradient(145deg,rgba(255,255,255,.76),rgba(255,255,255,.28) 48%,rgba(255,255,255,.58));
+ box-shadow: inset 0 1.5px 2px #fff,inset 0 -1.5px 2px rgba(255,255,255,.85),0 5px 16px rgba(36,68,48,.10),0 1px 4px rgba(36,68,48,.06);
+ backdrop-filter: blur(18px) saturate(110%); -webkit-backdrop-filter: blur(18px) saturate(110%);
+}
+.shell .nav .nav-liquid-lens::before { content: ''; position: absolute; inset: 2px; border-radius: inherit; border: 1px solid rgba(255,255,255,.58); background: linear-gradient(180deg,rgba(255,255,255,.62),transparent 27%,transparent 75%,rgba(255,255,255,.43)); }
+.shell .nav.liquid-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.shell .nav.liquid-dragging .nav-liquid-lens { box-shadow: inset 0 2px 3px #fff,inset 0 -2px 3px rgba(255,255,255,.9),0 10px 24px rgba(36,68,48,.15); background: linear-gradient(145deg,rgba(255,255,255,.90),rgba(255,255,255,.40) 48%,rgba(255,255,255,.73)); }
+.shell .nav.liquid-dragging button[data-nav] { background: transparent; cursor: grabbing; }
+.shell .nav.liquid-dragging button[data-nav].liquid-preview { color: #205c42; }
+.shell.student-shell .nav.liquid-nav-ready { touch-action: pan-y; }
+@media (prefers-reduced-transparency:reduce) { .shell .nav .nav-liquid-lens { background: #f9fcf9; backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-contrast:more) { .shell .nav .nav-liquid-lens { background: #fff; border-color: #739b80; } }
