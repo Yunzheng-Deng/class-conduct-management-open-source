@@ -1,5 +1,6 @@
 import {strict as assert} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
@@ -368,7 +369,10 @@ test('旧库与新库并发恢复旧作废课节与等价新增：两种提交�
     {label:'旧触发器+旧数字数组恢复先于等价新增',oldTrigger:true,voidPeriods:'[1,2]',newPayload:{timeText:'第1、2节'},restoreFirst:true},
     {label:'旧触发器+旧数字数组新增先于恢复',oldTrigger:true,voidPeriods:'[1,2]',newPayload:{timeText:' 第 1 , 2 节 '},restoreFirst:false},
     {label:'新触发器+逗号空格文本恢复先于新增',oldTrigger:false,voidPeriods:'[" 第 1 , 2 节 "]',newPayload:{periods:[1,2]},restoreFirst:true},
-    {label:'新触发器+逗号空格文本新增先于恢复',oldTrigger:false,voidPeriods:'[" 第 1 , 2 节 "]',newPayload:{periods:[1,2]},restoreFirst:false}
+    {label:'新触发器+逗号空格文本新增先于恢复',oldTrigger:false,voidPeriods:'[" 第 1 , 2 节 "]',newPayload:{periods:[1,2]},restoreFirst:false},
+    {label:'旧触发器+不换行空格U+00A0恢复先于数字课节新增',oldTrigger:true,voidPeriods:'["第1、\u00a02节"]',newPayload:{periods:[1,2]},restoreFirst:true},
+    {label:'旧触发器+不换行空格U+00A0数字课节新增先于恢复',oldTrigger:true,voidPeriods:'["第1、\u00a02节"]',newPayload:{periods:[1,2]},restoreFirst:false},
+    {label:'新触发器+不换行空格U+00A0与EN空格恢复先于数字课节新增',oldTrigger:false,voidPeriods:'["\u00a0第\u20021、\u00a02\u3000节\u00a0"]',newPayload:{periods:[1,2]},restoreFirst:true}
   ]){
     await t.test(scenario.label,async t2=>{
       const state=await fixture();t2.after(()=>state.close());
@@ -499,6 +503,33 @@ test('账号停用重启用与班干降级后，旧永久令牌保持永久失�
   state.env.DB.prepare=origPrepare;
   assert.equal(raced,true);
   assert.equal(state.env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_tokens WHERE label='在途签发'").get().n,0);
+
+  // 模拟升级前已完成「停用→启用」和「降级→晋升」但 revoked_at 仍为 NULL 的历史旧永久令牌
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'status',status:'enabled',explanation:'测历史回填先启用'}});
+  const cadre6=await login(call,'A002');
+  const histTok=(await call('/api/agent-tokens',{cookie:cadre6,status:201,data:{action:'issue',label:'历史停用再启用',days:null}})).value;
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'status',status:'disabled',explanation:'模拟旧版停用'}});
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'status',status:'enabled',explanation:'模拟旧版再启用'}});
+  // 人为清空 revoked_at 模拟旧版未写入 revoked_at 的存量库状态
+  state.env.DB.sqlite.prepare('UPDATE agent_tokens SET revoked_at=NULL WHERE id=?').run(histTok.id);
+  const cadre7=await login(call,'A002');
+  assert.equal((await call('/api/agent-tokens',{cookie:cadre7})).value.rows.some(r=>r.id===histTok.id),false);
+  await call(agent+'/students',{token:histTok.token,status:401});
+  // 同理模拟旧版「降级→晋升」后 revoked_at 仍为 NULL
+  const histDemoteTok=(await call('/api/agent-tokens',{cookie:cadre7,status:201,data:{action:'issue',label:'历史降级再晋升',days:null}})).value;
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'role',role:'student'}});
+  await call('/api/users/Acadre-user',{cookie:admin,data:{action:'role',role:'cadre',officeName:'学习委员'}});
+  state.env.DB.sqlite.prepare('UPDATE agent_tokens SET revoked_at=NULL WHERE id=?').run(histDemoteTok.id);
+  assert.equal((await call('/api/agent-tokens',{cookie:cadre7})).value.rows.some(r=>r.id===histDemoteTok.id),false);
+  await call(agent+'/preview',{token:histDemoteTok.token,status:401,data:operations(late)});
+  // 跑迁移 SQL：旧历史令牌全部回填 revoked_at，且之后新签发的同毫秒令牌保持有效
+  const freshAfter=(await call('/api/agent-tokens',{cookie:cadre7,status:201,data:{action:'issue',label:'恢复后新令牌',days:null}})).value;
+  const migrationSql=await readFile(new URL('../agent-api-schema.sql',import.meta.url),'utf8');
+  state.env.DB.sqlite.exec(migrationSql);
+  assert(state.env.DB.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(histTok.id).revoked_at);
+  assert(state.env.DB.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(histDemoteTok.id).revoked_at);
+  assert.equal(state.env.DB.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(freshAfter.id).revoked_at,null);
+  await call(agent+'/students',{token:freshAfter.token});
 });
 
 test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时事务原子回滚',async t=>{
@@ -565,4 +596,30 @@ test('导员批次审计归属到导员 ID，且主库在途提交遇撤权时�
   const advTokB2=await issue(call,advisor,'write','?class=10002');
   const {value:pB2}=await call(agent+'/preview',{token:advTokB2.token,status:201,data:bOp});
   assert.equal((await call(agent+'/commit',{token:advTokB2.token,data:{previewId:pB2.previewId,confirmed:true}})).value.saved,1);
+
+  // 4. 导员网页改密自动轮换所有绑定班库（含二班 DB_10002）的 grant_version 并撤销旧令牌，阻断在途跨库提交
+  const {value:pB3}=await call(agent+'/preview',{token:advTokB2.token,status:201,data:{semesterId:'Bcurrent',operations:[{...leave,memberId:'Bcurrent-beta'}]}});
+  const origBatchB2=state.env.DB_10002.batch.bind(state.env.DB_10002);
+  let pwRotatedMidFlight=false;
+  state.env.DB_10002.batch=async statements=>{
+    if(!pwRotatedMidFlight&&statements.length>1){
+      pwRotatedMidFlight=true;
+      state.env.DB_10002.batch=origBatchB2;
+      await call('/api/password',{cookie:advisor,data:{oldPassword:password,newPassword:'Advisor-New-Pass-2026'}});
+    }
+    return origBatchB2(statements);
+  };
+  await call(agent+'/commit',{token:advTokB2.token,status:401,data:{previewId:pB3.previewId,confirmed:true}});
+  state.env.DB_10002.batch=origBatchB2;
+  assert.equal(pwRotatedMidFlight,true);
+  assert.notEqual(state.env.DB_10002.sqlite.prepare("SELECT grant_version FROM advisor_class_grants WHERE class_number='10002' AND advisor_id='advisor'").get().grant_version,'grant-v2');
+  assert(state.env.DB_10002.sqlite.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').get(advTokB2.id).revoked_at);
+  assert.equal(state.env.DB_10002.sqlite.prepare('SELECT COUNT(*) AS n FROM attendance_records').get().n,1);
+
+  // 5. 主库无本地 advisor_class_grants 行时严格 fail-closed（403），不回退到无版本指纹
+  const advLoginRes=await call('/api/login',{cookie:'logged_out=1',data:{studentNo:'T-ADVISOR',password:'Advisor-New-Pass-2026'}});
+  const advCookieNew=advLoginRes.response.headers.get('set-cookie').split(';')[0];
+  state.env.DB.sqlite.prepare("INSERT OR REPLACE INTO advisor_classes VALUES ('advisor','10001')").run();
+  state.env.DB.sqlite.prepare("DELETE FROM advisor_class_grants WHERE class_number='10001' AND advisor_id='advisor'").run();
+  await call('/api/agent-tokens?class=10001',{cookie:advCookieNew,status:403});
 });

@@ -4,12 +4,13 @@ import {attendancePeriodKey,attendanceTimeText} from '../public/attendance-time.
 import {createAttendanceScoring} from './attendance-scoring.js';
 import {isDateLabel} from '../public/record-date.js';
 export function attendancePeriodKeySql(col){
+  const ws='char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279)';
   return `CASE
     WHEN json_type(${col},'$[0]')='integer' THEN
       '第'||(SELECT group_concat(v,'、') FROM (SELECT DISTINCT value AS v FROM json_each(${col}) ORDER BY value))||'节'
     ELSE COALESCE((
       WITH RECURSIVE
-        ws(c) AS (SELECT ' '||char(9)||char(10)||char(13)||'　'),
+        ws(c) AS (SELECT ${ws}),
         norm(s) AS (
           SELECT replace(replace(trim(json_extract(${col},'$[0]'),(SELECT c FROM ws)),',','、'),'，','、')
         ),
@@ -34,7 +35,7 @@ export function attendancePeriodKeySql(col){
           SELECT 1 FROM parts
           WHERE item='' OR item GLOB '*[^0-9]*' OR CAST(item AS INTEGER)<1 OR CAST(item AS INTEGER)>30
         )
-    ), trim(json_extract(${col},'$[0]'),' '||char(9)||char(10)||char(13)||'　'))
+    ), trim(json_extract(${col},'$[0]'),${ws}))
   END`;
 }
 export function createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date,body,freeReason,studentFilter}){

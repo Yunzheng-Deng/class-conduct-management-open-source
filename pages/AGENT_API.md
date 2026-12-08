@@ -2,10 +2,19 @@
 
 登录后在「个人设置 → 接入令牌」签发。班长、班委只能签发本班令牌。导员先切换到获授权的班级，并为该班单独签发。每个令牌固定属于签发时的班级，学生的只读令牌仅可查询本人。班干部和导员的读写权限沿用网页业务权限，修订日志按实际操作人留痕。签发权限由账号角色自动决定，有效期可选 1 天、7 天、30 天或永久。永久令牌同样支持撤销，停用账号或改密后会失效。
 
-已有部署在每个班级 D1 执行 `agent-api-schema.sql`（可重复执行，幂等升级去重触发器、审计视图、本地导员授权表并回填撤销已停用/已降级账号的旧令牌）。新部署的 `schema.sql` 已包含所需表。跨班导员（如二班 `DB_10002` 或独立 `ADVISOR_DB`）须在目标班库的 `advisor_class_grants` 维护带 `grant_version` 的有效授权；撤权时将目标班库对应行置 `active=0`，重新授权时更新为新 `grant_version`（旧令牌不会复活）。
+已有部署在每个班级 D1 执行 `agent-api-schema.sql`（可重复执行，幂等升级去重触发器、审计视图、本地导员授权表，并按审计历史回填撤销升级前曾停用/降级的旧令牌与未版本化的旧导员令牌）。新部署的 `schema.sql` 已包含所需表。
+
+所有班库的导员 Agent 接入均要求目标班库的 `advisor_class_grants` 存在有效版本行（`active=1`）。启用、撤权和重新授权按以下顺序在目标班库执行；导员网页改密会自动轮换全部绑定班库的 `grant_version` 并撤销旧令牌：
 
 ```sh
 npx wrangler d1 execute DB --remote --file=agent-api-schema.sql
+# 启用导员本地版本化授权（各班库分别执行，替换班号、导员 ID 与版本号）
+# INSERT INTO advisor_class_grants (class_number,advisor_id,grant_version,active,updated_at) VALUES ('10001','advisor','grant-v1',1,'2026-01-01T00:00:00.000Z');
+# 撤权时先在目标班库停用本地授权并撤销令牌，再移除中心 advisor_classes：
+# UPDATE advisor_class_grants SET active=0,updated_at='...' WHERE class_number='10002' AND advisor_id='advisor';
+# UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,'...') WHERE class_number='10002' AND account_type='advisor' AND account_id='advisor';
+# 重新授权时必须换用新 grant_version，旧令牌不会复活：
+# UPDATE advisor_class_grants SET active=1,grant_version='grant-v2',updated_at='...' WHERE class_number='10002' AND advisor_id='advisor';
 ```
 
 ## 查询

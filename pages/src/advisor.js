@@ -61,9 +61,27 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
     const data=await body(request),password=passwordPolicy(data.newPassword);
     if(!await verifyPassword(String(data.oldPassword||''),user.password_hash))fail(400,'原密码不正确');
     if(await verifyPassword(password,user.password_hash))fail(400,'新密码不能与原密码相同');
-    const token=tokenFor();
+    const token=tokenFor(),newHash=await hashPassword(password);
+    // Rotate per-class advisor grants and revoke advisor tokens across every bound class DB before completing.
+    const boundClasses=await classes(db,user.id);
+    for(const classNumber of boundClasses){
+      const classDb=classNumber==='10002'?env.DB_10002:env.DB;
+      if(!classDb)continue;
+      const [hasGrants,hasTokens]=await Promise.all([
+        first(classDb,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='advisor_class_grants'",[]),
+        first(classDb,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_tokens'",[])
+      ]);
+      const sync=[];
+      if(hasGrants){
+        sync.push(stmt(classDb,'UPDATE advisor_class_grants SET grant_version=?,updated_at=? WHERE class_number=? AND advisor_id=? AND active=1',[uuid(),t,classNumber,user.id]));
+      }
+      if(hasTokens){
+        sync.push(stmt(classDb,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE class_number=? AND account_type='advisor' AND account_id=? AND revoked_at IS NULL",[t,classNumber,user.id]));
+      }
+      if(sync.length)await classDb.batch(sync);
+    }
     await db.batch([
-      stmt(db,'UPDATE advisor_accounts SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?',[await hashPassword(password),t,user.id]),
+      stmt(db,'UPDATE advisor_accounts SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?',[newHash,t,user.id]),
       stmt(db,'UPDATE advisor_sessions SET revoked_at=? WHERE advisor_id=?',[t,user.id]),
       stmt(db,'INSERT INTO advisor_sessions VALUES (?,?,?,?,?,NULL)',[uuid(),user.id,await digest(token),t,hours(12)]),
       stmt(db,'INSERT INTO advisor_audit_logs VALUES (?,?,?,?)',[uuid(),user.id,'password_change',t])

@@ -29,12 +29,30 @@ export function createAgentRoutes({
   async function advisorGrant(db,env,classNumber,advisorId){
     const sameDb=db===(env.ADVISOR_DB||env.DB);
     const hasTable=await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='advisor_class_grants'",[]);
-    if(!hasTable)return sameDb?{sameDb,required:false,grant:null}:{sameDb,required:true,grant:null};
+    if(!hasTable)return {sameDb,required:true,grant:null};
     const row=await first(db,'SELECT grant_version,active FROM advisor_class_grants WHERE class_number=? AND advisor_id=?',[classNumber,advisorId]);
-    return {sameDb,required:!sameDb||!!row,grant:row&&row.active===1&&row.grant_version?row:null};
+    return {sameDb,required:true,grant:row&&row.active===1&&row.grant_version?row:null};
   }
   async function tokenFingerprint(user,grantInfo){
     return digest(user.password_hash+(grantInfo?.grant?':grant:'+grantInfo.grant.grant_version:''));
+  }
+  async function tokenSupersededByHistory(db,token){
+    if(token.account_type!=='class')return false;
+    const hit=await first(db,`SELECT 1 FROM audit_logs l
+      WHERE l.entity_type='user' AND l.entity_id=? AND l.operated_at>=?
+        AND (l.action IN ('status','reset','password_change')
+          OR (?='write' AND l.action='role' AND (json_extract(l.after_data,'$.role')='student' OR json_extract(l.before_data,'$.role')='student')))
+      LIMIT 1`,[token.account_id,token.created_at,token.scope]);
+    if(hit)return true;
+    if(token.scope!=='write')return false;
+    const hasCadreLogs=await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='cadre_management_logs'",[]);
+    if(!hasCadreLogs)return false;
+    const cadreHit=await first(db,`SELECT 1 FROM cadre_management_logs c
+      WHERE c.operated_at>=?
+        AND (EXISTS(SELECT 1 FROM json_each(c.after_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student')
+          OR EXISTS(SELECT 1 FROM json_each(c.before_data) j WHERE json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.role')='student'))
+      LIMIT 1`,[token.created_at,token.account_id,token.account_id]);
+    return !!cadreHit;
   }
 
   async function manageTokens(request,env,db,user,url){
@@ -51,7 +69,11 @@ export function createAgentRoutes({
       const rows=await all(db,`SELECT id,label,scope,created_at,expires_at FROM agent_tokens
         WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
           AND password_fingerprint=? ORDER BY created_at DESC,id`,[...owner,t,fingerprint]);
-      return json({rows:rows.map(row=>({...row,permanent:row.expires_at===permanentExpiry})),writeAllowed:canWriteAgent(user)});
+      const activeRows=[];
+      for(const row of rows){
+        if(!await tokenSupersededByHistory(db,{...row,account_type:accountType,account_id:user.id}))activeRows.push(row);
+      }
+      return json({rows:activeRows.map(row=>({...row,permanent:row.expires_at===permanentExpiry})),writeAllowed:canWriteAgent(user)});
     }
     const data=await body(request);
     if(data.action==='revoke'){
@@ -69,6 +91,7 @@ export function createAgentRoutes({
     const permanent=data.days===null;
     if(!permanent&&(!Number.isInteger(data.days)||data.days<1||data.days>30))fail(400,'有效期须为1至30天或永久');
     const id=uuid(),expiresAt=permanent?permanentExpiry:hours(data.days*24);
+    const createdAt=user.updated_at&&t<=user.updated_at?new Date(Date.parse(user.updated_at)+1).toISOString():t;
     const token=`conduct_v1_${user.classNumber}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
     const guards=[],guardArgs=[];
     if(accountType==='class'){
@@ -79,15 +102,13 @@ export function createAgentRoutes({
         guards.push(`EXISTS(SELECT 1 FROM advisor_accounts a JOIN advisor_classes c ON c.advisor_id=a.id WHERE a.id=? AND c.class_number=? AND a.status='enabled' AND a.must_change_password=0 AND a.password_hash=? AND a.updated_at=?)`);
         guardArgs.push(user.id,user.classNumber,user.password_hash,user.updated_at);
       }
-      if(grantInfo.grant){
-        guards.push(`EXISTS(SELECT 1 FROM advisor_class_grants g WHERE g.class_number=? AND g.advisor_id=? AND g.active=1 AND g.grant_version=?)`);
-        guardArgs.push(user.classNumber,user.id,grantInfo.grant.grant_version);
-      }
+      guards.push(`EXISTS(SELECT 1 FROM advisor_class_grants g WHERE g.class_number=? AND g.advisor_id=? AND g.active=1 AND g.grant_version=?)`);
+      guardArgs.push(user.classNumber,user.id,grantInfo.grant.grant_version);
     }
     const inserted=await stmt(db,`INSERT INTO agent_tokens
       (id,class_number,account_type,account_id,token_hash,password_fingerprint,label,scope,created_at,expires_at)
       SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${guards.join(' AND ')}`,[
-      id,...owner,await digest(token),fingerprint,label,scope,t,expiresAt,...guardArgs
+      id,...owner,await digest(token),fingerprint,label,scope,createdAt,expiresAt,...guardArgs
     ]).run();
     if(!inserted.meta.changes)fail(401,'账号权限或状态已变更，请重新登录后再签发');
     return json({id,label,scope,expiresAt,permanent,token},201);
@@ -108,7 +129,7 @@ export function createAgentRoutes({
       : await first(db,`SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id
         WHERE u.id=? AND u.status='enabled'`,[token.account_id]);
     const grantInfo=token.account_type==='advisor'?await advisorGrant(db,env,classNumber,token.account_id):null;
-    if(!user||user.must_change_password||(grantInfo?.required&&!grantInfo.grant)||await tokenFingerprint(user,grantInfo)!==token.password_fingerprint)
+    if(!user||user.must_change_password||(grantInfo?.required&&!grantInfo.grant)||await tokenFingerprint(user,grantInfo)!==token.password_fingerprint||await tokenSupersededByHistory(db,token))
       fail(401,'账号权限或密码已变更，令牌已失效');
     return {db,token,grantInfo,user:{...user,classNumber}};
   }
