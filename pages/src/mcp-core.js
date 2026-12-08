@@ -17,7 +17,7 @@ export function beijingTime(nowDate=new Date()){
   }).formatToParts(nowDate).map(part=>[part.type,part.value]));
   const date=`${parts.year}-${parts.month}-${parts.day}`;
   const time=`${parts.hour}:${parts.minute}:${parts.second}`;
-  const weekday=weekdays[new Date(`${date}T00:00:00+08:00`).getUTCDay()];
+  const weekday=weekdays[new Date(`${date}T00:00:00Z`).getUTCDay()];
   return {timezone:'Asia/Shanghai',date,time,weekday,iso:`${date}T${time}+08:00`};
 }
 

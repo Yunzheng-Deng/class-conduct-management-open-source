@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {onRequest} from '../functions/api/[[path]].js';
+import {beijingTime} from '../src/mcp-core.js';
 import {fixture,password,serve} from './fixture.mjs';
 
 const origin='https://fixture.example';
@@ -125,6 +126,26 @@ test('云端 Streamable HTTP MCP：鉴权、握手、工具发现、批量 JSON-
   await call(mcpPath+'?class=10002',{token:cadreTok.token,data:{jsonrpc:'2.0',id:1,method:'ping'},status:403});
   const badJson=await call(mcpPath,{token:cadreTok.token,rawBody:'{bad',status:400});
   assert.equal(badJson.value.error.code,-32700);
+  // Unknown or blank MCP-Protocol-Version header must be rejected with HTTP 400
+  const badVer=await call(mcpPath,{
+    token:cadreTok.token,
+    headers:{'MCP-Protocol-Version':'2099-01-01'},
+    data:{jsonrpc:'2.0',id:1,method:'ping'},
+    status:400
+  });
+  assert(badVer.value.error.includes('2099-01-01'));
+  await call(mcpPath,{
+    token:cadreTok.token,
+    headers:{'MCP-Protocol-Version':'   '},
+    data:{jsonrpc:'2.0',id:1,method:'ping'},
+    status:400
+  });
+  const okVer=await call(mcpPath,{
+    token:cadreTok.token,
+    headers:{'MCP-Protocol-Version':'2025-03-26'},
+    data:{jsonrpc:'2.0',id:1,method:'ping'}
+  });
+  assert.equal(okVer.response.headers.get('mcp-protocol-version'),'2025-03-26');
 
   // Initialize + notification + tools/list
   const init=await call(mcpPath,{token:cadreTok.token,data:{
@@ -160,6 +181,13 @@ test('云端 Streamable HTTP MCP：鉴权、握手、工具发现、批量 JSON-
   assert.equal(ctx.data.currentSemesterId,'Acurrent');
   assert.equal(ctx.data.beijingTime.timezone,'Asia/Shanghai');
   assert.match(ctx.data.beijingTime.date,/^\d{4}-\d{2}-\d{2}$/);
+  // Beijing weekday accuracy across midnight UTC/CST boundary
+  assert.equal(beijingTime(new Date('2026-12-08T00:00:01+08:00')).date,'2026-12-08');
+  assert.equal(beijingTime(new Date('2026-12-08T00:00:01+08:00')).weekday,'星期二');
+  assert.equal(beijingTime(new Date('2026-12-08T23:59:59+08:00')).weekday,'星期二');
+  assert.equal(beijingTime(new Date('2026-12-06T12:00:00+08:00')).weekday,'星期日');
+  assert.equal(beijingTime(new Date('2026-12-12T12:00:00+08:00')).weekday,'星期六');
+  assert.equal(beijingTime(new Date('2026-10-12T08:00:00+08:00')).weekday,'星期一');
 
   const sems=parseToolJson((await call(mcpPath,{token:cadreTok.token,data:{
     jsonrpc:'2.0',id:5,method:'tools/call',params:{name:'list_semesters',arguments:{}}

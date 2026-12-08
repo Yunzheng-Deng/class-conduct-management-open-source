@@ -1,5 +1,5 @@
 import {attendancePeriodKey} from '../public/attendance-time.js';
-import {createMcpHandler,negotiateProtocol} from './mcp-core.js';
+import {SUPPORTED_PROTOCOLS,createMcpHandler} from './mcp-core.js';
 
 const prefix='/api/agent/v1';
 const previewMinutes=15;
@@ -372,6 +372,11 @@ export function createAgentRoutes({
       throw error;
     }
     const {db,token,user}=auth;
+    const rawHeaderVersion=request.headers.get('mcp-protocol-version');
+    if(rawHeaderVersion!==null&&!SUPPORTED_PROTOCOLS.includes(rawHeaderVersion.trim())){
+      return json({error:`不支持的 MCP 协议版本：${rawHeaderVersion.trim()||'空值'}`,supportedVersions:SUPPORTED_PROTOCOLS},400);
+    }
+    const headerVersion=rawHeaderVersion===null?SUPPORTED_PROTOCOLS[0]:rawHeaderVersion.trim();
     const parsed=await readJsonRpcBody(request);
     if(parsed.parseError){
       return json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}},400);
@@ -405,7 +410,6 @@ export function createAgentRoutes({
         }
       }
     });
-    const headerVersion=negotiateProtocol(request.headers.get('mcp-protocol-version'));
     const headersFor=version=>({'MCP-Protocol-Version':version||headerVersion});
     if(Array.isArray(payload)){
       if(!payload.length)return json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid Request'}},400);
