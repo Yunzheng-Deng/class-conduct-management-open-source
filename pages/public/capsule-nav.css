@@ -1,0 +1,55 @@
+/* Raised clear-glass selection, matching the supplied capsule reference. */
+.shell .nav button { position: relative; isolation: isolate; }
+.shell .nav button.active {
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.96);
+  color: #24644a;
+  background: linear-gradient(150deg,rgba(255,255,255,.86),rgba(255,255,255,.30) 45%,rgba(255,255,255,.67));
+  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.98),inset 0 -1.5px 1px rgba(255,255,255,.84),0 7px 18px rgba(36,68,48,.12),0 1px 4px rgba(36,68,48,.06);
+  -webkit-backdrop-filter: blur(18px) saturate(110%);
+  backdrop-filter: blur(18px) saturate(110%);
+  transform: translateY(-1px);
+  animation: capsule-settle 230ms cubic-bezier(.18,.85,.24,1.15) both;
+}
+.shell .nav button.active > svg,.shell .nav button.active > span { position: relative; z-index: 1; }
+.shell .nav button.active::before,.shell .nav button.active::after {
+  content: ""; position: absolute; pointer-events: none; border-radius: inherit;
+}
+.shell .nav button.active::before {
+  inset: -2px; border: 1px solid rgba(255,255,255,.98);
+  box-shadow: inset 0 1px 1px #fff,inset 0 -1px 1px rgba(192,216,203,.45);
+}
+.shell .nav button.active::after {
+  inset: 2px; border: 1px solid rgba(255,255,255,.65);
+  background: linear-gradient(180deg,rgba(255,255,255,.84),rgba(255,255,255,0)) top/100% 24% no-repeat,linear-gradient(0deg,rgba(255,255,255,.64),rgba(255,255,255,0)) bottom/100% 20% no-repeat;
+  box-shadow: inset 0 3px 6px rgba(255,255,255,.55),inset 0 -3px 6px rgba(255,255,255,.35);
+}
+@supports ((mask-composite:exclude) or (-webkit-mask-composite:xor)) {
+  .shell .nav button.active::before {
+    border: 0; padding: 1.25px;
+    background: conic-gradient(from 155deg,rgba(255,255,255,.98),rgba(186,211,233,.50) 12%,rgba(255,255,255,.96) 25%,rgba(202,230,216,.42) 42%,#fff 56%,rgba(232,208,224,.46) 69%,rgba(247,226,190,.35) 81%,#fff 94%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    mask: linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+}
+.shell.student-shell .sidebar { border-radius: 999px; }
+.shell.student-shell .nav button { border-radius: 999px; }
+.shell.student-shell .nav button.active { transform: translateY(-1px); }
+@media (hover:hover) and (pointer:fine) {
+  .shell .nav button.active:hover { background: linear-gradient(150deg,rgba(255,255,255,.94),rgba(255,255,255,.42) 45%,rgba(255,255,255,.75)); color: #205c42; }
+}
+@keyframes capsule-settle {
+  from { opacity: .80; translate: 0 1px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-transparency:reduce) {
+  .shell .nav button.active { background: #f9fcf9; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast:more) {
+  .shell .nav button.active { background: #fff; border-color: #739b80; color: #16472c; }
+  .shell .nav button.active::before,.shell .nav button.active::after { display: none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell .nav button.active { animation: none; transform: none; }
+}
