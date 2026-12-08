@@ -117,3 +117,15 @@
 @media (max-width: 767.98px) {
   .shell .notice-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.notice-publication { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--color-surface); order: var(--notice-number); }
+.shell .notice-publication .notice-tile { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.notice-card-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 16px 16px; }
+.notice-cover-preview.notice-cover-full { width: 100%; height: auto; max-height: none; object-fit: contain; }
+.notice-editor { scroll-margin-top: 170px; }
+@media (min-width: 768px) {
+ .shell .notice-publication:only-child { grid-column: 1 / -1; justify-self: center; width: clamp(360px,56%,540px); max-width: 100%; }
+ .shell .notice-grid:has(.notice-publication:nth-child(2)) { grid-template-columns: repeat(2,minmax(0,460px)); justify-content: center; }
+}
+
+.notice-publication .notice-tile img { height: auto; aspect-ratio: auto; object-fit: contain; background: #ffffff; }
