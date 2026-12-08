@@ -48,7 +48,7 @@ export function openWorkbook(bytes){
   };
 }
 
-export async function readNoticeWorkbook(file){
+export async function readNoticeWorkbook(file,{details=false}={}){
   if(!/\.xlsx$/i.test(file.name)||file.size>maxFileBytes||file.size<22)throw Error('请选择不超过 2 MB 的 .xlsx 文件');
   const read=openWorkbook(await file.arrayBuffer());
   const book=await read('xl/workbook.xml'),rels=await read('xl/_rels/workbook.xml.rels');
@@ -80,7 +80,8 @@ export async function readNoticeWorkbook(file){
       }
       grid.set(index,values);
     }
-    if(!noticeHeaders.every((header,i)=>grid.get(2)?.[i].trim()===header))continue;
+    const alternatives={7:['加分事项','加分详情'],8:['扣分事项','扣分详情'],9:['累计扣分','总扣分'],10:['累计加分','总加分'],11:['合计','总分']};
+    if(!noticeHeaders.every((header,i)=>(alternatives[i]||[header]).includes(grid.get(2)?.[i]?.trim())))continue;
     const rows=[];
     for(let i=3;i<=49;i++){
       const values=grid.get(i)?.map(cell=>cell.trim());
@@ -89,7 +90,7 @@ export async function readNoticeWorkbook(file){
       rows.push(values);
     }
     if(!rows.length)throw Error('表格中没有可公示的学生记录');
-    return rows;
+    return details?{rows,title:grid.get(1)?.[0]?.trim()||'',footer:grid.get(50)?.[0]?.trim()||''}:rows;
   }
   throw Error('找不到原表的 12 列表头，请上传本系统按原表导出的 Excel 或相同格式的班级记录表');
 }

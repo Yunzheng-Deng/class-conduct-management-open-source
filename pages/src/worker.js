@@ -517,7 +517,7 @@ const feedbackRoutes=createFeedbackRoutes({stmt,first,fail,json,clean,body,now,u
 const advisorCadres=createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,now,offices:OFFICES});
 const advisorAccess=createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword,verifyPassword,digest,sessionCookie,publicUser,passwordPolicy,body,now,hours,uuid,hex});
 const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter});
-const conductNotice=createConductNotice({first,all,fail,json,body,current,writeSemester,admin,audit,validDate});
+const conductNotice=createConductNotice({stmt,first,all,fail,json,body,current,writeSemester,admin,audit,validDate,now,uuid});
 const agent=createAgentRoutes({
   stmt,first,all,fail,json,clean,date,body,digest,now,hours,uuid,hex,current,
   publicUser,semesterRows,roster,summary,records,attendance:attendanceRoutes,advisorAccount:advisorAccess.agentAccount,
