@@ -1,0 +1,65 @@
+/* One scrollbar material for pages, tables, forms, dialogs and navigation. */
+* { --scrollbar-thumb: rgba(72,108,87,.42); scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track,*::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-thumb { border: 1px solid transparent; border-radius: 999px; background: var(--scrollbar-thumb); background-clip: padding-box; }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@supports selector(::-webkit-scrollbar) { * { scrollbar-width: auto; scrollbar-color: auto; } }
+@media (hover:hover) and (pointer:fine) { *::-webkit-scrollbar-thumb:hover { background-color: rgba(55,93,70,.65); } }
+@media (min-width:768px) {
+  .shell .sidebar { scrollbar-width: none; }
+  .shell .sidebar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .shell:not(.student-shell) .sidebar { overflow: hidden; display: flex; flex-direction: column; padding: 18px 12px 12px; }
+  .shell:not(.student-shell) .sidebar .brand { flex-shrink: 0; margin-bottom: 20px; }
+  .shell:not(.student-shell) .sidebar .nav { flex: 1 1 auto; min-height: 0; gap: 12px; }
+  .shell:not(.student-shell) .sidebar .nav-group { gap: 3px; }
+  .shell:not(.student-shell) .sidebar .nav-group-title { margin-bottom: 3px; font-size: 10px; line-height: 1.5; }
+  .shell:not(.student-shell) .sidebar .nav button { height: 44px; min-height: 44px; flex-shrink: 0; }
+  .shell:not(.student-shell) .sidebar .side-note { flex-shrink: 0; margin-top: 12px; padding-top: 10px; line-height: 1.5; }
+  .shell:not(.student-shell) .sidebar .side-note small { margin-top: 4px; }
+}
+@media (min-width:768px) and (max-height:800px) {
+  .shell:not(.student-shell) .sidebar { padding: 14px 10px 10px; }
+  .shell:not(.student-shell) .sidebar .brand { margin-bottom: 12px; }
+  .shell:not(.student-shell) .sidebar .brand strong { font-size: 17px; }
+  .shell:not(.student-shell) .sidebar .brand small { font-size: 9px; }
+  .shell:not(.student-shell) .sidebar .system-brand-badge { width: 32px; height: 32px; flex-basis: 32px; }
+  .shell:not(.student-shell) .sidebar .nav { gap: 8px; }
+  .shell:not(.student-shell) .sidebar .nav-group { gap: 2px; }
+  .shell:not(.student-shell) .sidebar .nav-group-title { margin-bottom: 2px; line-height: 1.4; }
+  .shell:not(.student-shell) .sidebar .nav button { height: 40px; min-height: 40px; padding: 0 8px; font-size: 13px; gap: 8px; }
+  .shell:not(.student-shell) .sidebar .side-note { margin-top: 8px; padding-top: 8px; font-size: 10px; line-height: 1.4; }
+  .shell:not(.student-shell) .sidebar .side-note small { font-size: 10px; margin-top: 3px; }
+}
+@media (min-width:768px) and (max-height:660px) {
+  .shell:not(.student-shell) .sidebar { padding: 12px 10px; }
+  .shell:not(.student-shell) .sidebar .brand { margin-bottom: 10px; }
+  .shell:not(.student-shell) .sidebar .nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: 44px; align-content: start; gap: 6px; }
+  .shell:not(.student-shell) .sidebar .nav-group { display: contents; }
+  .shell:not(.student-shell) .sidebar .nav-group-title { display: none; }
+  .shell:not(.student-shell) .sidebar .nav button { justify-content: center; width: 100%; height: 44px; min-height: 44px; padding: 0 4px; gap: 0; font-size: 12px; }
+  .shell:not(.student-shell) .sidebar .nav button svg { display: none; }
+}
+@media (min-width:768px) and (max-height:430px) {
+  .shell:not(.student-shell) .sidebar .brand,.shell:not(.student-shell) .sidebar .side-note { display: none; }
+  .shell:not(.student-shell) .sidebar .nav { grid-auto-rows: minmax(0,1fr); align-content: stretch; gap: 4px; }
+  .shell:not(.student-shell) .sidebar .nav button { height: 100%; min-height: 0; }
+}
+@media (max-width:767.98px) {
+  * { --scrollbar-thumb: transparent; scrollbar-color: transparent transparent; }
+  *.scrollbar-active { --scrollbar-thumb: rgba(67,108,84,.50); scrollbar-color: rgba(67,108,84,.50) transparent; }
+  *::-webkit-scrollbar { width: 4px; height: 4px; }
+  *::-webkit-scrollbar-thumb { transition: background-color 160ms ease; }
+  .shell:not(.student-shell) .sidebar { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+  @supports selector(::-webkit-scrollbar) { * { scrollbar-color: auto; } }
+}
+@media (prefers-contrast:more) {
+  * { --scrollbar-thumb: #42674e; }
+}
+@media (max-width:767.98px) and (prefers-contrast:more) {
+  * { --scrollbar-thumb: transparent; }
+  *.scrollbar-active { --scrollbar-thumb: #42674e; scrollbar-color: #42674e transparent; }
+}
+@media (prefers-reduced-motion:reduce) { *::-webkit-scrollbar-thumb { transition: none; } }
+
+@supports selector(::-webkit-scrollbar) { *,*.scrollbar-active { scrollbar-color: auto; } }
