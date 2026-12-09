@@ -698,7 +698,10 @@ export default {
       if (e instanceof HttpError) response = json({ error: e.message, ...e.extra }, e.status);
       else {
         const text = String(e?.message || e);
+        console.error('SERVER_DIAGNOSTIC',JSON.stringify({method:request.method,path:new URL(request.url).pathname,errorName:e?.name||'Error',message:text.replace(/conduct_v1_[A-Za-z0-9_.-]+/g,'[REDACTED]').slice(0,500)}));
         const known = [
+          ["free tier daily row read limit",503,'云端数据库今日免费读取额度已用完，每天北京时间08:00重置，请稍后再试。',{code:'D1_READ_LIMIT'}],
+          ["free tier daily row write limit",503,'云端数据库今日免费写入额度已用完，每天北京时间08:00重置，请稍后再试。',{code:'D1_WRITE_LIMIT'}],
           ['STALE_CADRE',409,'班干职位已被更新，请刷新后重新设置',{}],
           ['STALE_ATTENDANCE',409,'考勤已被他人修改，请刷新后重试',{}],
           ['STALE_RECORD',409,'记录已被他人修改，请刷新后重试',{}],
@@ -715,7 +718,7 @@ export default {
           ['no such table: agent_',503,'接入令牌功能需要先执行 agent-api-schema.sql',{}],
           ['no such table',503,'数据库尚未初始化，请先执行schema.sql',{}]
         ].find(([key]) => text.includes(key));
-        response = known ? json({ error: known[2], ...known[3] }, known[1]) : json({ error: '保存或读取失败，数据未确认保存，请稍后重试', code:'SERVER_ERROR' }, 500);
+        response = known ? json({ error: known[2], ...known[3] }, known[1],known[3]?.code?.startsWith('D1_')?{'Retry-After':String(Math.ceil((new Date().setUTCHours(24,0,0,0)-Date.now())/1000))}:{}) : json({ error: '保存或读取失败，数据未确认保存，请稍后重试', code:'SERVER_ERROR' }, 500);
       }
     }
     return security(response, request);

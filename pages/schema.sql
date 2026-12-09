@@ -59,6 +59,7 @@ CREATE TABLE audit_logs (
 );
 CREATE INDEX audit_operator_time ON audit_logs(operator_id,operated_at);
 CREATE INDEX audit_student_time ON audit_logs(student_id,operated_at);
+CREATE INDEX IF NOT EXISTS audit_entity_action ON audit_logs(entity_type,entity_id,action);
 CREATE TABLE sessions (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), token_hash TEXT NOT NULL UNIQUE,
  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT
