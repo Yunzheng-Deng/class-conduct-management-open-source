@@ -22,6 +22,12 @@
 
 Pages 的 [Agent JSON API 和 Node.js 命令行](pages/AGENT_API.md)按班级签发个人令牌，并内置零依赖 [MCP 接入服务](pages/MCP.md)（支持云端 Streamable HTTP 供手机/云端 Agent 免电脑直连，以及本地 `stdio`）。班长、班委仅可写本班，导员按授权班级签发并使用独立令牌。已有部署如还未初始化令牌表，请在各班数据库执行 `pages/agent-api-schema.sql`。
 
+## D1 免费额度与已有部署升级
+
+已有部署先完整导出备份，再在每个班库执行 `pages/audit-query-index.sql`（例如在 pages 目录运行 `npx wrangler d1 execute DB --remote --file=audit-query-index.sql`，其他班库替换绑定名）。此迁移仅为修订日志增加查询索引，可重复执行，不修改账号或记录；新建库的 schema.sql 已包含索引。考勤列表判断“已修订”时使用索引，避免逐条全表扫描日志。
+
+免费读取或写入额度用尽时接口返回 HTTP 503、D1_READ_LIMIT 或 D1_WRITE_LIMIT，并提供 Retry-After；页面说明每天北京时间 08:00 重置。增加索引不会补回当天已经消耗的额度。服务器诊断日志不记录请求体、密码或接入令牌。
+
 ## 意见反馈
 
 所有登录用户可提交反馈并查看本人记录，班长可查看和处理本班全部反馈。已有 Pages 项目需在两个班库分别执行 `feedback-schema.sql`；新部署的 `schema.sql` 已包含所需表。反馈和处理记录随完整备份导出。
