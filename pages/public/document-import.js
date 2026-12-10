@@ -45,7 +45,7 @@ async function readDocument(file){
       }
       return cells;
     });
-    const header=grid.findIndex(row=>noticeHeaders.every((label,i)=>row[i]===label));
+    const header=grid.findIndex(row=>noticeHeaders.every((label,i)=>(i===3?['旷课次数','旷课小节数','旷课小节次数'].includes(row[i]?.replace(/\s/g,'')):row[i]===label)));
     if(header===-1){sheets.push(...grid.map(row=>row.join('\t')));continue;}
     for(const row of grid.slice(header+1)){
       const [name]=row;

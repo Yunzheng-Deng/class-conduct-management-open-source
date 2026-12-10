@@ -1,4 +1,5 @@
-export const noticeHeaders=['姓名','请假次数','请假详情','旷课次数','旷课详情','迟到次数','迟到详情','加分事项','扣分事项','累计扣分','累计加分','合计'];
+export const noticeHeaders=['姓名','请假次数','请假详情','旷课小节次数','旷课详情','迟到次数','迟到详情','加分事项','扣分事项','累计扣分','累计加分','合计'];
+export const legacyNoticeHeaders=noticeHeaders.map((label,index)=>index===3?'旷课次数':label);
 const maxFileBytes=2*1024*1024;
 const maxXmlBytes=2*1024*1024;
 const decoder=new TextDecoder();
@@ -80,8 +81,8 @@ export async function readNoticeWorkbook(file,{details=false}={}){
       }
       grid.set(index,values);
     }
-    const alternatives={7:['加分事项','加分详情'],8:['扣分事项','扣分详情'],9:['累计扣分','总扣分'],10:['累计加分','总加分'],11:['合计','总分']};
-    if(!noticeHeaders.every((header,i)=>(alternatives[i]||[header]).includes(grid.get(2)?.[i]?.trim())))continue;
+    const alternatives={3:['旷课次数','旷课小节数','旷课小节次数'],7:['加分事项','加分详情'],8:['扣分事项','扣分详情'],9:['累计扣分','总扣分'],10:['累计加分','总加分'],11:['合计','总分']};
+    if(!noticeHeaders.every((header,i)=>(alternatives[i]||[header]).includes(grid.get(2)?.[i]?.replace(/\s/g,''))))continue;
     const rows=[];
     for(let i=3;i<=49;i++){
       const values=grid.get(i)?.map(cell=>cell.trim());
@@ -90,7 +91,7 @@ export async function readNoticeWorkbook(file,{details=false}={}){
       rows.push(values);
     }
     if(!rows.length)throw Error('表格中没有可公示的学生记录');
-    return details?{rows,title:grid.get(1)?.[0]?.trim()||'',footer:grid.get(50)?.[0]?.trim()||''}:rows;
+    return details?{rows,headers:noticeHeaders.map((label,index)=>index===3?grid.get(2)[3].replace(/\s/g,''):label),title:grid.get(1)?.[0]?.trim()||'',footer:grid.get(50)?.[0]?.trim()||''}:rows;
   }
   throw Error('找不到原表的 12 列表头，请上传本系统按原表导出的 Excel 或相同格式的班级记录表');
 }

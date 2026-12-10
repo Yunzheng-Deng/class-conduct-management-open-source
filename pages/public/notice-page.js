@@ -1,4 +1,4 @@
-import {noticeHeaders,readNoticeWorkbook} from './notice-workbook.js';
+import {noticeHeaders,legacyNoticeHeaders,readNoticeWorkbook} from './notice-workbook.js';
 import {renderNoticeImage} from './notice-image.js';
 export function createNoticePage({state,api,$,esc,heading,notice,busy,toast,dateTime,isAdmin,openDialog,closeDialog}){
   let sequence=0;
@@ -17,7 +17,7 @@ export function createNoticePage({state,api,$,esc,heading,notice,busy,toast,date
     root.querySelectorAll('[data-notice-item]').forEach(button=>button.onclick=()=>busy(null,async()=>{
       const item=publications[Number(button.dataset.noticeItem)];
       const data=await api('/conduct-notice?'+new URLSearchParams({semester,id:item.id}));if(!active())return;
-      root.innerHTML=heading(title(item),esc(data.date||item.date),'<button type="button" id="notice-back">返回公示列表</button>')+`<section class="card notice-sheet-card notice-readonly">${sheet(data.rows,data.title,data.footer)}</section>`;
+      root.innerHTML=heading(title(item),esc(data.date||item.date),'<button type="button" id="notice-back">返回公示列表</button>')+`<section class="card notice-sheet-card notice-readonly">${sheet(data.rows,data.title,data.footer,data.headers)}</section>`;
       $('#notice-back',root).onclick=()=>renderNotice().catch(error=>toast(error.message));
     }));
     if(!canManage)return;
@@ -45,19 +45,19 @@ export function createNoticePage({state,api,$,esc,heading,notice,busy,toast,date
           const file=data.get('workbook'),document=file?.size?await readNoticeWorkbook(file,{details:true}):previous;
           if(!document)throw Error('请选择要公示的 Excel 表格');
           if(!active()||!form.isConnected)return;
-          const options={title:document.title||`软件技术${state.user.classNumber}班考勤操行分记录表`,...(document.footer?{footer:document.footer}:{})};
+          const options={headers:document.headers||legacyNoticeHeaders,title:document.title||`软件技术${state.user.classNumber}班考勤操行分记录表`,...(document.footer?{footer:document.footer}:{})};
           const cover='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(renderNoticeImage(document.rows,options));
           preview.innerHTML=`<section class="card notice-sheet-card notice-editor"><div class="table-title"><h2>${item?'修改':'发布'}预览 · ${title({number})}</h2><span>${esc(data.get('date'))} · ${document.rows.length} 人</span></div><img class="notice-cover-preview notice-cover-full" src="${esc(cover)}" alt="包含全部学生及全部列的完整表格预览"><div class="form-footer"><button type="button" id="notice-cancel">返回修改</button><button type="button" class="primary" id="notice-publish">${item?'确认修改':'确认发布'}</button></div></section>`;
           $('#notice-cancel',preview).onclick=()=>preview.replaceChildren(form);
           $('#notice-publish',preview).onclick=event=>busy(event.currentTarget,async()=>{
-            await api('/conduct-notice',{action:item?'update':'publish',semesterId:semester,...(item?{id:item.id,version:previous.version}:{}),rows:document.rows,date:data.get('date'),title:document.title||'',footer:document.footer||''});
+            await api('/conduct-notice',{action:item?'update':'publish',semesterId:semester,...(item?{id:item.id,version:previous.version}:{}),rows:document.rows,headers:document.headers||legacyNoticeHeaders,date:data.get('date'),title:document.title||'',footer:document.footer||''});
             toast(item?'公示已修改':'操行分公示已发布');if(active())await renderNotice();
           });
         });
       };
     }
   };
-  function sheet(rows,title,footer){
-    return `<div class="table-wrap" tabindex="0" aria-label="全班操行分和考勤公示表"><table class="notice-sheet"><colgroup>${noticeHeaders.map(()=>'<col>').join('')}</colgroup><thead><tr><th colspan="12">${esc(title||`软件技术${state.user.classNumber}班考勤操行分记录表`)}</th></tr><tr>${noticeHeaders.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((cell,i)=>i===0?`<th scope="row">${esc(cell)}</th>`:`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td colspan="12">${esc(footer||'注：基础分为290分；最终得分＝基础分＋累计加分－累计扣分')}</td></tr></tfoot></table></div>`;
+  function sheet(rows,title,footer,headers=legacyNoticeHeaders){
+    return `<div class="table-wrap" tabindex="0" aria-label="全班操行分和考勤公示表"><table class="notice-sheet"><colgroup>${headers.map(()=>'<col>').join('')}</colgroup><thead><tr><th colspan="12">${esc(title||`软件技术${state.user.classNumber}班考勤操行分记录表`)}</th></tr><tr>${headers.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((cell,i)=>i===0?`<th scope="row">${esc(cell)}</th>`:`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td colspan="12">${esc(footer||'注：基础分为290分；最终得分＝基础分＋累计加分－累计扣分')}</td></tr></tfoot></table></div>`;
   }
 }

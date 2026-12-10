@@ -1,3 +1,4 @@
+import {noticeHeaders,legacyNoticeHeaders} from '../public/notice-workbook.js';
 import {renderNoticeImage} from '../public/notice-image.js';
 export function createConductNotice({stmt,first,all,fail,json,body,current,writeSemester,admin,audit,validDate,now,uuid}){
   const revisions="entity_type='conduct_notice' AND action IN ('update_notice','void_notice')";
@@ -19,7 +20,9 @@ export function createConductNotice({stmt,first,all,fail,json,body,current,write
     if(expected.length!==actual.length||expected.some((name,i)=>name!==actual[i]))fail(400,'公示表中的姓名须与所选学期的全班名单一致');
     for(const row of cleaned)if([1,3,5].some(i=>row[i]&&!/^\d+$/.test(row[i]))||[9,10].some(i=>row[i]&&!/^\d+(\.\d+)?$/.test(row[i]))||!/^-?\d+(\.\d+)?$/.test(row[11]))fail(400,'请检查考勤次数、累计分值和合计是否为数字');
     for(const [key,limit] of [['title',200],['footer',1000]])if(data[key]!==undefined&&(typeof data[key]!=='string'||data[key].length>limit))fail(400,'表格标题或说明过长');
-    return {rows:cleaned,date:data.date,title:data.title?.trim()||'',footer:data.footer?.trim()||'',coverMode:'generated'};
+    const headers=data.headers??legacyNoticeHeaders;
+    if(!Array.isArray(headers)||headers.length!==12||!headers.every((label,index)=>index===3?['旷课次数','旷课小节数','旷课小节次数'].includes(label):label===noticeHeaders[index]))fail(400,'公示表头格式无效');
+    return {rows:cleaned,headers:[...headers],date:data.date,title:data.title?.trim()||'',footer:data.footer?.trim()||'',coverMode:'generated'};
   }
   return async function conductNotice(request,db,user,url){
     if(request.method==='GET'){
@@ -28,10 +31,10 @@ export function createConductNotice({stmt,first,all,fail,json,body,current,write
         const {snapshot,version,original}=await load(db,sem.id,id);
         const date=snapshot.date||original.operated_at.slice(0,10);
         if(url.searchParams.get('cover')==='1'){
-          const image=renderNoticeImage(snapshot.rows,{title:snapshot.title||`软件技术${user.classNumber}班考勤操行分记录表`,...(snapshot.footer?{footer:snapshot.footer}:{})});
+          const image=renderNoticeImage(snapshot.rows,{headers:snapshot.headers||legacyNoticeHeaders,title:snapshot.title||`软件技术${user.classNumber}班考勤操行分记录表`,...(snapshot.footer?{footer:snapshot.footer}:{})});
           return new Response(image,{headers:{'Content-Type':'image/svg+xml; charset=utf-8','Cache-Control':'no-store'}});
         }
-        return json({rows:snapshot.rows,date,version,title:snapshot.title||'',footer:snapshot.footer||''});
+        return json({rows:snapshot.rows,headers:snapshot.headers||legacyNoticeHeaders,date,version,title:snapshot.title||'',footer:snapshot.footer||''});
       }
       const rows=await all(db,`WITH items AS (
         SELECT p.rowid AS publication_order,p.id,p.operated_at,COALESCE((SELECT r.after_data FROM audit_logs r WHERE r.entity_type='conduct_notice' AND r.entity_id=p.id AND r.semester_id=p.semester_id AND r.action IN ('update_notice','void_notice') ORDER BY r.rowid DESC LIMIT 1),p.after_data) AS data

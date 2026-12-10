@@ -1,3 +1,4 @@
+import {attendanceRecordCount} from './attendance-counts.js';
 import {formatReportScore,formatReportAttendance} from './report-score.js';
 import { Buffer } from 'node:buffer';
 import { inflateRawSync, deflateRawSync } from 'node:zlib';
@@ -12,7 +13,7 @@ function templateRows({students,attendance,scores,classNumber,attendanceCounts=[
     const ownAttendance=person?attendance.filter(r=>r.student_id===person.student_id&&r.status==='valid'):[];
     const ownScores=person?scores.filter(r=>r.student_id===person.student_id&&r.status==='valid'):[];
     const plus=ownScores.filter(r=>r.score_tenths>0).reduce((sum,r)=>sum+r.score_tenths,0),minus=-ownScores.filter(r=>r.score_tenths<0).reduce((sum,r)=>sum+r.score_tenths,0);
-    const attendanceCount=kind=>ownAttendance.filter(r=>r.kind===kind).length+(person?attendanceCounts.filter(r=>r.student_id===person.student_id&&r.kind===kind).reduce((sum,r)=>sum+r.count,0):0);
+    const attendanceCount=kind=>ownAttendance.filter(r=>r.kind===kind).reduce((sum,row)=>sum+attendanceRecordCount(row),0)+(person?attendanceCounts.filter(r=>r.student_id===person.student_id&&r.kind===kind).reduce((sum,r)=>sum+r.count,0):0);
     const attendanceDetails=kind=>ownAttendance.filter(r=>r.kind===kind).map(r=>formatReportAttendance(r,monthDay)).join('；');
     const scoreDetails=positive=>ownScores.filter(r=>positive?r.score_tenths>0:r.score_tenths<0).map(r=>formatReportScore(r,ownAttendance,monthDay)).join('；');
     const values=[person?.name||'',attendanceCount('leave')||'',attendanceDetails('leave'),attendanceCount('absent')||'',attendanceDetails('absent'),attendanceCount('late')||'',attendanceDetails('late'),scoreDetails(true),scoreDetails(false),minus?minus/10:'',plus?plus/10:''];
@@ -61,6 +62,7 @@ export function templateWorkbook({students,attendance,scores,classNumber,attenda
       return typeof value==='number'?`<c${attrs}><v>${value}</v></c>`:`<c${attrs} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
     });
   };
+  put('D2','旷课小节\n次数');
   for(const {row,values,total} of templateRows({students,attendance,scores,classNumber,attendanceCounts})){
     values.forEach((v,i)=>put(String.fromCharCode(65+i)+row,v));
     put('L'+row,total,total===''?null:`290+K${row}-J${row}`);
