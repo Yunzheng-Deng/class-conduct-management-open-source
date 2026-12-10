@@ -79,8 +79,9 @@
 
 .detail-tabs { margin-bottom: var(--space-16); }
 
-.notice-sheet { width: 100%; min-width: 1480px; table-layout: fixed; border-collapse: collapse; }
+.notice-sheet { width: 100%; min-width: 1530px; table-layout: fixed; border-collapse: collapse; }
 .notice-sheet col { width: 7%; }
+.notice-sheet col:nth-child(4) { width: 140px; }
 .notice-sheet col:nth-child(3), .notice-sheet col:nth-child(5), .notice-sheet col:nth-child(7) { width: 10%; }
 .notice-sheet col:nth-child(8) { width: 13%; }
 .notice-sheet col:nth-child(9) { width: 9%; }

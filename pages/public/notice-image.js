@@ -1,5 +1,5 @@
 import {noticeHeaders} from './notice-workbook.js';
-const widths=[92,74,194,74,194,74,194,250,230,90,90,104];
+const widths=[92,74,194,116,194,74,194,250,230,90,90,104];
 const escape=value=>String(value??'').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 function lines(value,width){
   const result=[];
