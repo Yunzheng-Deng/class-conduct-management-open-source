@@ -524,7 +524,7 @@ const agent=createAgentRoutes({
   publicUser,semesterRows,roster,summary,records,attendance:attendanceRoutes,advisorAccount:advisorAccess.agentAccount,
   prepareAddRecords,prepareChangeRecord,recordWriter,staff,writeSemester,audit
 });
-async function route(request, env) {
+async function route(request, env, identity) {
   const url = new URL(request.url), path = url.pathname, method = request.method;
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
   if (!env.DB) fail(503, '尚未绑定D1数据库DB');
@@ -544,10 +544,11 @@ async function route(request, env) {
   let db = isSecondClass ? env.DB_10002 : env.DB;
   const authenticate = async () => {
     const context=await advisorAccess.authenticate(request,env,url);
-    if(context){db=context.db;return context.user;}
+    if(context){db=context.db;identity.user=context.user;return context.user;}
     if (!db) fail(401, '请先登录');
     const user = await auth(request, db);
-    return {...user, classNumber: isSecondClass ? '10002' : '10001'};
+    identity.user={...user, classNumber: isSecondClass ? '10002' : '10001'};
+    return identity.user;
   };
   if(path==='/api/bootstrap'&&method==='GET'){
     let user;
@@ -680,8 +681,9 @@ async function route(request, env) {
   fail(404, '接口不存在');
 }
 
-function security(response, request) {
+function security(response, request, identity) {
   const headers = new Headers(response.headers);
+  if(identity?.user){const u=identity.user;headers.set('X-Conduct-Role',encodeURIComponent(JSON.stringify({id:u.id,classNumber:classNumber(u),role:u.role,officeName:u.office_name||'',version:u.updated_at})));}
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'same-origin');
   headers.set('X-Frame-Options', 'DENY');
@@ -693,8 +695,8 @@ function security(response, request) {
 }
 export default {
   async fetch(request, env) {
-    let response;
-    try { response = await route(request, env); }
+    let response;const identity={};
+    try { response = await route(request, env, identity); }
     catch (e) {
       if (e instanceof HttpError) response = json({ error: e.message, ...e.extra }, e.status);
       else {
@@ -722,6 +724,6 @@ export default {
         response = known ? json({ error: known[2], ...known[3] }, known[1],known[3]?.code?.startsWith('D1_')?{'Retry-After':String(Math.ceil((new Date().setUTCHours(24,0,0,0)-Date.now())/1000))}:{}) : json({ error: '保存或读取失败，数据未确认保存，请稍后重试', code:'SERVER_ERROR' }, 500);
       }
     }
-    return security(response, request);
+    return security(response, request, identity);
   }
 };
