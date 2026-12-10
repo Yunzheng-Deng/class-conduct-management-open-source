@@ -25,7 +25,7 @@ export function createRoleSync({getUser,request,apply,env=globalThis}){
  function observe(identity,owner){observations++;if(owner&&(owner.id!==getUser()?.id||owner.classNumber!==getUser()?.classNumber))return false;return accept(identity,now());}
  function shared(){const user=align();if(!user)return;const record=read(prefix+accountKey);if(record&&now()-record.checkedAt<interval())accept(record.identity,record.checkedAt,true);}
  async function run(force){
-  if(!eligible())return;shared();if(now()<blockedUntil||now()-lastSuccess<(force?5000:interval()))return;
+  if(!eligible())return;shared();if(now()<blockedUntil||now()-lastSuccess<(force?15000:interval()))return;
   const leaseName=prefix+accountKey+':lease',lease=read(leaseName);if(lease?.owner!==tabId&&lease?.until>now())return;
   write(leaseName,{owner:tabId,until:now()+15000});
   const user=active(),before=observations;
