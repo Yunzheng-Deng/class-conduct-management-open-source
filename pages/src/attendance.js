@@ -1,3 +1,4 @@
+import {attendanceCountItems} from './attendance-counts.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
 import {recordDateOrder} from './record-order.js';
 import {attendancePeriodKey,attendanceTimeText} from '../public/attendance-time.js';
@@ -88,7 +89,7 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     const base=`FROM attendance_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN users u ON u.id=r.updated_by JOIN students s ON s.id=u.student_id WHERE ${where.join(' AND ')}`;
     const [countResult,totalsResult,rowsResult]=await db.batch([
       stmt(db,'SELECT COUNT(*) AS n '+base,args),
-      stmt(db,`SELECT r.kind,SUM(r.count) AS records FROM attendance_count_items r JOIN semester_students m ON m.id=r.semester_student_id WHERE ${where.join(' AND ')} AND r.status='valid' GROUP BY r.kind`,args),
+      stmt(db,`SELECT r.kind,SUM(r.count) AS records FROM ${attendanceCountItems} r JOIN semester_students m ON m.id=r.semester_student_id WHERE ${where.join(' AND ')} AND r.status='valid' GROUP BY r.kind`,args),
       stmt(db,`SELECT r.*,m.student_id,m.student_no_snapshot AS student_no,m.name_snapshot AS name,COALESCE((SELECT advisor_name FROM advisor_record_operators o WHERE o.entity_type='attendance' AND o.entity_id=r.id AND o.version=r.version),s.name) AS operator_name,
       EXISTS(SELECT 1 FROM audit_logs l WHERE l.entity_type='attendance' AND l.entity_id=r.id AND l.action='update') AS revised
       ${base} ORDER BY ${recordDateOrder} LIMIT 100 OFFSET ?`,[...args,sem.start_date,sem.start_date,(page-1)*100])

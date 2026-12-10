@@ -1,3 +1,4 @@
+import {attendanceCountItems} from './attendance-counts.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
 import {createFeedbackRoutes} from './feedback.js';
 import {isAgentClass,createAgentRoutes} from './agent.js';
@@ -205,7 +206,7 @@ async function summary(db, user, semesterId, selected, studentIds) {
         SUM(CASE WHEN attendance.kind='leave' THEN attendance.count ELSE 0 END) AS leave_count,
         SUM(CASE WHEN attendance.kind='absent' THEN attendance.count ELSE 0 END) AS absent_count,
         SUM(CASE WHEN attendance.kind='late' THEN attendance.count ELSE 0 END) AS late_count
-      FROM attendance_count_items attendance
+      FROM ${attendanceCountItems} attendance
       JOIN semester_students member ON member.id=attendance.semester_student_id
       WHERE member.semester_id=? AND attendance.status='valid'
       GROUP BY attendance.semester_student_id

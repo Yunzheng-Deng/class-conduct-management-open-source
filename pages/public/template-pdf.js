@@ -1,6 +1,6 @@
 import {loadPdfLibraries} from './export.js';
 
-const headers = ['姓名','请假次数','请假详情','旷课次数','旷课详情','迟到次数','迟到详情','加分事项','扣分事项','累计扣分','累计加分','合计'];
+const headers = ['姓名','请假次数','请假详情','旷课小节次数','旷课详情','迟到次数','迟到详情','加分事项','扣分事项','累计扣分','累计加分','合计'];
 const widths = [96,66,240,66,159,66,159,433,216,120,102,120];
 let fontBytes;
 
@@ -46,7 +46,8 @@ export async function templatePdf(rows,classNumber='10001') {
   let x=margin;
   for(const [i,label] of headers.entries()){
     box(x,y,widths[i],headerHeight,fill);
-    center(label,x,y+9,widths[i]);
+    const lines=wrap(label,widths[i]-2*pad);
+    lines.forEach((line,k)=>center(line,x,y+(lines.length===1?9:17-k*13),widths[i]));
     x+=widths[i];
   }
   const details=new Set([2,4,6,7,8]);

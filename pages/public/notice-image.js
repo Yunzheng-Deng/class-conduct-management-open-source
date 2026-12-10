@@ -10,12 +10,12 @@ function lines(value,width){
   }
   return result;
 }
-export function renderNoticeImage(rows,{title='班级考勤操行分记录表',footer='注：基础分为290分；最终得分＝基础分＋累计加分－累计扣分'}={}){
+export function renderNoticeImage(rows,{title='班级考勤操行分记录表',footer='注：基础分为290分；最终得分＝基础分＋累计加分－累计扣分',headers=noticeHeaders}={}){
   const width=widths.reduce((a,b)=>a+b,0),margin=12,totalWidth=width+margin*2,parts=[];let y=margin;
   const text=(value,x,top,anchor='start',size=14,bold=false)=>`<text x="${x}" y="${top}" text-anchor="${anchor}" font-size="${size}"${bold?' font-weight="700"':''}>${escape(value)}</text>`;
   const titleLines=lines(title,totalWidth-60);const titleHeight=Math.max(54,titleLines.length*28+20);
   parts.push(`<rect x="${margin}" y="${y}" width="${width}" height="${titleHeight}" fill="#ffffff" stroke="#54665c"/>`);titleLines.forEach((line,i)=>parts.push(text(line,totalWidth/2,y+30+i*28,'middle',22,true)));y+=titleHeight;
-  const tableRows=[noticeHeaders,...rows];
+  const tableRows=[headers,...rows];
   for(let index=0;index<tableRows.length;index++){
     const cells=tableRows[index].map((cell,i)=>lines(cell,widths[i]-16)),height=Math.max(index===0?44:42,...cells.map(cell=>cell.length*20+16));let x=margin;
     for(let col=0;col<12;col++){
