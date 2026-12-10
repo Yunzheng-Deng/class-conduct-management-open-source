@@ -48,7 +48,7 @@ export function createNoticePage({state,api,$,esc,heading,notice,busy,toast,date
           const options={headers:document.headers||legacyNoticeHeaders,title:document.title||`软件技术${state.user.classNumber}班考勤操行分记录表`,...(document.footer?{footer:document.footer}:{})};
           const cover='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(renderNoticeImage(document.rows,options));
           preview.innerHTML=`<section class="card notice-sheet-card notice-editor"><div class="table-title"><h2>${item?'修改':'发布'}预览 · ${title({number})}</h2><span>${esc(data.get('date'))} · ${document.rows.length} 人</span></div><img class="notice-cover-preview notice-cover-full" src="${esc(cover)}" alt="包含全部学生及全部列的完整表格预览"><div class="form-footer"><button type="button" id="notice-cancel">返回修改</button><button type="button" class="primary" id="notice-publish">${item?'确认修改':'确认发布'}</button></div></section>`;
-          $('#notice-cancel',preview).onclick=()=>preview.replaceChildren(form);
+          $('#notice-cancel',preview).onclick=()=>{preview.replaceChildren(form);const submit=$('button[type="submit"]',form);submit.disabled=false;submit.textContent='预览公示';};
           $('#notice-publish',preview).onclick=event=>busy(event.currentTarget,async()=>{
             await api('/conduct-notice',{action:item?'update':'publish',semesterId:semester,...(item?{id:item.id,version:previous.version}:{}),rows:document.rows,headers:document.headers||legacyNoticeHeaders,date:data.get('date'),title:document.title||'',footer:document.footer||''});
             toast(item?'公示已修改':'操行分公示已发布');if(active())await renderNotice();
