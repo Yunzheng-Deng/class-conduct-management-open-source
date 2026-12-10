@@ -62,7 +62,16 @@ export function templateWorkbook({students,attendance,scores,classNumber,attenda
       return typeof value==='number'?`<c${attrs}><v>${value}</v></c>`:`<c${attrs} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
     });
   };
-  put('D2','旷课小节\n次数');
+  // Widen only column D; split a grouped <col> definition without changing its neighbours.
+  sheet=sheet.replace(/<col\b[^>]*\/>/g,tag=>{
+    const min=Number(/\bmin="(\d+)"/.exec(tag)?.[1]),max=Number(/\bmax="(\d+)"/.exec(tag)?.[1]);
+    if(!(min<=4&&max>=4))return tag;
+    const part=(start,end)=>tag.replace(/\bmin="\d+"/,'min="'+start+'"').replace(/\bmax="\d+"/,'max="'+end+'"');
+    let wide=part(4,4).replace(/\bwidth="[^"]*"/,'width="16"');
+    if(!/\bcustomWidth=/.test(wide))wide=wide.replace('/>',' customWidth="1"/>');
+    return (min<4?part(min,3):'')+wide+(max>4?part(5,max):'');
+  });
+  put('D2','旷课小节次数');
   for(const {row,values,total} of templateRows({students,attendance,scores,classNumber,attendanceCounts})){
     values.forEach((v,i)=>put(String.fromCharCode(65+i)+row,v));
     put('L'+row,total,total===''?null:`290+K${row}-J${row}`);
