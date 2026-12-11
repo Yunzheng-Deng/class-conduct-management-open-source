@@ -1,11 +1,15 @@
+export function canReadDeveloperFeedback(user, env) {
+  const studentNo = env?.DEVELOPER_FEEDBACK_STUDENT_NO?.trim();
+  return Boolean(studentNo && user?.role === 'admin' && (user.classNumber ?? '10001') === '10001' && user.student_no === studentNo && !user.must_change_password);
+}
+
 export function createDeveloperFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid}){
   const categories=['issue','suggestion'];
-  const isDeveloper=(user,env)=>user?.role==='admin'&&typeof env.DEVELOPER_FEEDBACK_STUDENT_NO==='string'&&env.DEVELOPER_FEEDBACK_STUDENT_NO.length>0&&user.student_no===env.DEVELOPER_FEEDBACK_STUDENT_NO;
   const accountType=user=>user.role==='advisor'?'advisor':'class';
   const fields=(value,keys)=>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!keys.includes(key)))fail(400,'反馈内容格式无效');};
   return async function developerFeedback(request,db,user,url,env){
     if(url.pathname==='/api/developer-feedback'&&request.method==='GET'){
-      if(!isDeveloper(user,env))fail(403,'开发者反馈记录仅开发者本人可查看');
+      if(!canReadDeveloperFeedback(user,env))fail(403,'开发者反馈记录仅开发者本人可查看');
       const page=Number(url.searchParams.get('page')||1);if(!Number.isInteger(page)||page<1||page>50)fail(400,'页码无效');
       const sources=[['10001',env.DB],['10002',env.DB_10002]].filter(([,handle])=>handle),limit=page*20;
       const parts=await Promise.all(sources.map(async([classNumber,handle])=>{

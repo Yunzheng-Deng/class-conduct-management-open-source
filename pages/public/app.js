@@ -203,7 +203,7 @@ const renderAdvisorCadres=createAdvisorCadrePage({state,api,$,$$,esc,heading,ope
 const renderMine=createPersonalPage({state,api,$,$$,esc,heading,points,signed,archivedNotice});
 const renderNotice=createNoticePage({state,api,$,esc,heading,notice,busy,toast,dateTime,isAdmin,openDialog,closeDialog});
 const renderFeedback=createFeedbackPage({state,api,$,esc,heading,busy,toast,dateTime,isAdmin,openDialog,closeDialog,newSubmissionId});
-const isDeveloper=()=>state.user?.role==='admin';
+const isDeveloper=()=>state.user?.role==='admin'&&state.user.isDeveloper===true;
 const renderDeveloperFeedback=createDeveloperFeedbackPage({state,api,$,esc,heading,busy,toast,dateTime,isDeveloper,newSubmissionId});
 function navItems(){
   if(state.user?.role==='advisor')return [['overview','班级汇总'],['notice','操行分公示'],['feedback','考勤操行分反馈'],['developerFeedback','开发者反馈'],['attendance','考勤登记'],['entry','操行分登记'],['cadres','班干管理'],['exports','导出与备份']];
