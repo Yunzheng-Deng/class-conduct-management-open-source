@@ -8,7 +8,7 @@
 </head>
 <body>
   <div id="offline" hidden>当前网络已断开。请保留填写内容，恢复连接后再提交。</div>
-  <div id="app"><div id="startup-loading" class="loading">正在打开操行分管理系统…</div><noscript>请在浏览器中启用 JavaScript 后刷新。</noscript></div>
+  <div id="app"><div class="startup-screen" role="status" aria-live="polite"><div class="startup-card"><div class="startup-badge-wrap"><div class="startup-mark" aria-hidden="true"></div></div><div class="startup-title">班级考勤操行分管理系统</div><div class="startup-bar" aria-hidden="true"><span></span></div><p id="startup-loading" class="startup-status">正在打开系统…</p><noscript><p class="startup-status">请在浏览器中启用 JavaScript 后刷新。</p></noscript></div></div></div>
   <dialog id="dialog"><div id="dialog-body"></div><button class="dialog-close" type="button" aria-label="关闭窗口">×</button></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
