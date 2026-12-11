@@ -661,21 +661,18 @@ async function route(request, env, identity) {
   if (path === '/api/backup' && method === 'POST') {
     admin(user);
     const tables = ['students','users','semesters','semester_students','reason_versions','score_records','attendance_records','audit_logs'];
-    const hasAdvisors=await first(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='advisor_accounts'",[]);
-    const includeAdvisors=hasAdvisors&&await first(db,'SELECT id FROM advisor_accounts LIMIT 1',[]);
     const hasCadreLogs=await first(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='cadre_management_logs'",[]);
     const includeCadreLogs=hasCadreLogs&&await first(db,'SELECT id FROM cadre_management_logs LIMIT 1',[]);
     const includeRecordOperators=await first(db,'SELECT entity_id FROM advisor_record_operators LIMIT 1',[]);
     const includeCountImports=await first(db,'SELECT id FROM attendance_count_imports LIMIT 1',[]);
     const includeFeedback=await first(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='feedback'",[]);
-    const version=includeFeedback?11:includeCountImports?10:includeRecordOperators?9:includeCadreLogs?8:includeAdvisors?7:6;
-    if(includeAdvisors)tables.push('advisor_accounts','advisor_classes','advisor_audit_logs');
+    const version=includeFeedback?11:includeCountImports?10:includeRecordOperators?9:includeCadreLogs?8:6;
     if(includeCadreLogs)tables.push('cadre_management_logs');
     if(includeRecordOperators)tables.push('advisor_record_operators');
     if(includeCountImports)tables.push('attendance_count_imports');
     if(includeFeedback)tables.push('feedback','feedback_events');
-    await audit(db,user,'backup',uuid(),'backup',null,{version},'下载完整备份').run();
-    // Sessions expire on restore. Advisor accounts and class grants remain together.
+    await audit(db,user,'backup',uuid(),'backup',null,{version},'下载班级备份').run();
+    // Only the listed class tables are included in the browser backup.
     const results = await db.batch(tables.map(name => stmt(db, 'SELECT * FROM '+name)));
     const payload = { format: 'class-10001-backup', version, exportedAt: now(), tables: Object.fromEntries(tables.map((name,i) => [name, results[i].results])) };
     const serialized = JSON.stringify(payload);
