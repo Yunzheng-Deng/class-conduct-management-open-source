@@ -39,6 +39,10 @@ test('反馈：重复和并发提交保持一条记录，冲突内容拒绝，�
  const own=(await call('/api/feedback?status=resolved',{cookie:student})).value;assert.equal(own.rows[0].reply,'问题已处理');assert.equal(own.rows[0].version,3);
  assert.equal(s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM feedback_events').get().n,3);
  const backup=(await call('/api/backup',{cookie:admin,data:{}})).value;assert.equal(backup.version,11);assert.equal(backup.tables.feedback.length,1);assert.equal(backup.tables.feedback_events.length,3);
+ assert.equal(backup.tables.users.length>0,true);
+ for(const table of ['advisor_accounts','advisor_sessions','advisor_classes','advisor_audit_logs','advisor_class_grants']){
+   assert.equal(Object.hasOwn(backup.tables,table),false,table);
+ }
 });
 test('反馈：同时处理时只有一个版本成功，另一请求不能覆盖处理结果',async t=>{
  const s=await fixture();t.after(()=>s.close());const call=client(s.env),admin=await login(call,'A001');
