@@ -58,6 +58,6 @@ export function createNoticePage({state,api,$,esc,heading,notice,busy,toast,date
     }
   };
   function sheet(rows,title,footer,headers=legacyNoticeHeaders){
-    return `<div class="table-wrap" tabindex="0" aria-label="全班操行分和考勤公示表"><table class="notice-sheet"><colgroup>${headers.map(()=>'<col>').join('')}</colgroup><thead><tr><th colspan="12">${esc(title||`软件技术${state.user.classNumber}班考勤操行分记录表`)}</th></tr><tr>${headers.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((cell,i)=>i===0?`<th scope="row">${esc(cell)}</th>`:`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td colspan="12">${esc(footer||'注：基础分为290分；最终得分＝基础分＋累计加分－累计扣分')}</td></tr></tfoot></table></div>`;
+    return `<div class="table-wrap" tabindex="0" aria-label="全班操行分和考勤公示表"><table class="notice-sheet"><colgroup>${headers.map(()=>'<col>').join('')}</colgroup><thead><tr><th colspan="12">${esc(title||`软件技术${state.user.classNumber}班考勤操行分记录表`)}</th></tr><tr>${headers.map(label=>`<th scope="col">${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((cell,i)=>i===0?`<th scope="row">${esc(cell)}</th>`:`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td colspan="12">${esc(footer||'注：基础分为290分；最终得分＝基础分＋累计加分－累计扣分')}</td></tr></tfoot></table></div>`;
   }
 }

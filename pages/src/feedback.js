@@ -35,7 +35,9 @@ export function createFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid})
         return json({saved:true,id:row.id,alreadySaved:true},201);
       };
       const old=await existing();if(old)return savedResponse(old);
-      const id=uuid(),t=now();
+      const id=uuid(),t=now(),dayAgo=new Date(Date.parse(t)-86400000).toISOString();
+      const daily=await first(db,'SELECT COUNT(*) AS n FROM feedback WHERE account_type=? AND account_id=? AND created_at>=?',[...owner.slice(0,2),dayAgo]);
+      if(Number(daily?.n||0)>=15)fail(429,'今日反馈提交次数已达上限，请明天再试');
       const results=await db.batch([
         stmt(db,`INSERT INTO feedback (id,submission_id,account_type,account_id,author_name,author_number,category,title,message,created_at,updated_at,topic)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_type,account_id,submission_id) DO NOTHING`,

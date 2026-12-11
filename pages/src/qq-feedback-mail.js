@@ -1,6 +1,5 @@
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 function encodedWord(value) {
   return '=?UTF-8?B?' + Buffer.from(value, 'utf8').toString('base64') + '?=';
@@ -14,8 +13,16 @@ export async function sendQqFeedback({mailbox, authorization, subject, message})
   const socket = connect({hostname:'smtp.qq.com',port:465},{secureTransport:'on'});
   const reader = socket.readable.getReader();
   const writer = socket.writable.getWriter();
+  const decoder = new TextDecoder();
   let pending = '';
-  const timeout = setTimeout(() => { socket.close().catch(() => {}); }, 8000);
+  let accepted = false;
+  let timeout;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeout = setTimeout(() => {
+      socket.close().catch(() => {});
+      reject(new Error('SMTP connection timed out'));
+    }, 8000);
+  });
 
   async function expect(expected) {
     let continued = false;
@@ -24,7 +31,7 @@ export async function sendQqFeedback({mailbox, authorization, subject, message})
       while (end < 0) {
         const {value,done} = await reader.read();
         if (done) throw new Error('SMTP connection closed');
-        pending += decoder.decode(value);
+        pending += decoder.decode(value, {stream: true});
         if (pending.length > 16384) throw new Error('SMTP response too long');
         end = pending.indexOf('\r\n');
       }
@@ -41,7 +48,7 @@ export async function sendQqFeedback({mailbox, authorization, subject, message})
     await expect(expected);
   }
   const base64 = value => Buffer.from(value,'utf8').toString('base64');
-  try {
+  async function runSession() {
     await expect([220]);
     await command('EHLO localhost',250);
     await command('AUTH LOGIN',334);
@@ -50,7 +57,7 @@ export async function sendQqFeedback({mailbox, authorization, subject, message})
     await command('MAIL FROM:<'+mailbox+'>',250);
     await command('RCPT TO:<'+mailbox+'>',250,251);
     await command('DATA',354);
-    const body = base64(message).match(/.{1,76}/g).join('\r\n');
+    const body = (base64(message).match(/.{1,76}/g) || ['']).join('\r\n');
     const headers = [
       'From: <'+mailbox+'>', 'To: <'+mailbox+'>', 'Subject: '+encodedWord(subject),
       'Date: '+new Date().toUTCString(), 'Message-ID: <'+crypto.randomUUID()+'@qq.com>',
@@ -58,9 +65,16 @@ export async function sendQqFeedback({mailbox, authorization, subject, message})
       'Content-Transfer-Encoding: base64',
     ];
     await command(headers.join('\r\n')+'\r\n\r\n'+body+'\r\n.',250);
+    accepted = true;
+    await command('QUIT',221).catch(() => {});
+  }
+  try {
+    await Promise.race([runSession(), timeoutPromise]);
+  } catch (error) {
+    if (!accepted) throw error;
   } finally {
     clearTimeout(timeout);
-    await socket.close().catch(() => {});
+    socket.close().catch(() => {});
   }
 }
 

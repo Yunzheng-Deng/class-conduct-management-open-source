@@ -164,7 +164,7 @@ async function login(request, env, data) {
   if (!valid || user?.status !== 'enabled') {
     if (user) await stmt(db, `UPDATE users SET failed_attempts=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failed_attempts+1 END,
       locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failed_attempts+1 END)>=5 THEN ? ELSE NULL END WHERE id=?`, [now(), now(), hours(0.25), user.id]).run();
-    fail(401, '学号或密码错误，或账号已停用');
+    fail(401, '账号或密码错误，或账号已停用');
   }
   const token = (second ? '10002.' : '') + hex(crypto.getRandomValues(new Uint8Array(32))), t = now();
   await db.batch([

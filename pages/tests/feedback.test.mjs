@@ -51,3 +51,38 @@ test('反馈：同时处理时只有一个版本成功，另一请求不能覆�
  assert.deepEqual((await Promise.all([raw('核实A'),raw('核实B')])).sort(),[200,409]);
  assert.equal(s.env.DB.sqlite.prepare('SELECT version FROM feedback WHERE id=?').get(id).version,2);assert.equal(s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM feedback_events').get().n,2);
 });
+test('安全加固：开发者邮件反馈幂等去重、5分钟频控与失败回滚',async t=>{
+ const s=await fixture();t.after(()=>s.close());
+ let sent=[],failNext=false;
+ const mailEnv={...s.env,DEVELOPER_FEEDBACK_EMAIL_ONLY:'true',DEVELOPER_FEEDBACK_QQ_MAILBOX:'dev@qq.com',DEVELOPER_FEEDBACK_QQ_SMTP_CODE:'abcdefghijklmnop',SEND_DEVELOPER_FEEDBACK:async payload=>{if(failNext)throw new Error('smtp down');sent.push(payload);}};
+ const call=client(mailEnv),student=await login(call,'A003');
+ const first=await call('/api/developer-feedback',{cookie:student,data:{submissionId:'mail-1',category:'issue',message:'测试正文内容'},status:201});
+ assert.equal(first.value.delivery,'email');assert.equal(sent.length,1);
+ const stored=s.env.DB.sqlite.prepare('SELECT message FROM developer_feedback WHERE submission_id=?').get('mail-1');
+ assert.equal(stored.message,'[已通过邮件发送]');
+ const dup=await call('/api/developer-feedback',{cookie:student,data:{submissionId:'mail-1',category:'issue',message:'测试正文内容'},status:201});
+ assert.equal(dup.value.alreadySaved,true);assert.equal(sent.length,1);
+ await call('/api/developer-feedback',{cookie:student,data:{submissionId:'mail-2',category:'suggestion',message:'立刻再发一条'},status:429});
+ s.env.DB.sqlite.prepare('UPDATE developer_feedback SET created_at=? WHERE submission_id=?').run('2026-01-01T00:00:00.000Z','mail-1');
+ failNext=true;
+ await call('/api/developer-feedback',{cookie:student,data:{submissionId:'mail-3',category:'issue',message:'发信失败应回滚'},status:503});
+ assert.equal(s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM developer_feedback WHERE submission_id=?').get('mail-3').n,0);
+ failNext=false;
+ await call('/api/developer-feedback',{cookie:student,data:{submissionId:'mail-3',category:'issue',message:'重试应成功'},status:201});
+ assert.equal(sent.length,2);
+});
+test('安全加固：统一登录错误文案且限制单账号有效接入令牌上限为30个',async t=>{
+ const s=await fixture();t.after(()=>s.close());const call=client(s.env);
+ const badStudent=(await call('/api/login',{data:{studentNo:'A003',password:'wrong-pass-123'},status:401})).value;
+ const badAdvisor=(await call('/api/login',{data:{studentNo:'T-ADVISOR',password:'wrong-pass-123'},status:401})).value;
+ assert.equal(badStudent.error,badAdvisor.error);
+ const student=await login(call,'A003');
+ let firstId='';
+ for(let i=1;i<=30;i++){
+  const issued=(await call('/api/agent-tokens',{cookie:student,data:{action:'issue',label:'tok-'+i,days:1},status:201})).value;
+  if(i===1)firstId=issued.id;
+ }
+ await call('/api/agent-tokens',{cookie:student,data:{action:'issue',label:'tok-31',days:1},status:409});
+ await call('/api/agent-tokens',{cookie:student,data:{action:'revoke',id:firstId},status:200});
+ await call('/api/agent-tokens',{cookie:student,data:{action:'issue',label:'tok-31',days:1},status:201});
+});
