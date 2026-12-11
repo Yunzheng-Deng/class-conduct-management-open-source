@@ -1,7 +1,7 @@
 import {attendanceCountItems} from './attendance-counts.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
 import {createFeedbackRoutes} from './feedback.js';
-import {createDeveloperFeedbackRoutes} from './developer-feedback.js';
+import {canReadDeveloperFeedback,createDeveloperFeedbackRoutes} from './developer-feedback.js';
 import {isAgentClass,createAgentRoutes} from './agent.js';
 import {createAdvisorCadres} from './advisor-cadres.js';
 import {createAdvisorAccess} from './advisor.js';
@@ -120,7 +120,8 @@ async function auth(request, db) {
   if (!user) fail(401, '登录已过期或账号已停用，请重新登录'); return user;
 }
 const classNumber = u => u.classNumber || '10001';
-const publicUser = u => ({
+const publicUser = (u, env) => ({
+  isDeveloper:canReadDeveloperFeedback(u,env),
   id:u.id,studentId:u.student_id,name:u.name,studentNo:u.student_no,role:u.role,
   officeName:u.office_name||'',roleTitle:roleTitle(u),mustChangePassword:!!u.must_change_password,
   classNumber:classNumber(u),agentAvailable:isAgentClass(classNumber(u))&&!u.must_change_password,
@@ -171,7 +172,7 @@ async function login(request, env, data) {
     stmt(db, 'INSERT INTO sessions VALUES (?,?,?,?,?,NULL)', [uuid(), user.id, await digest(token), t, hours(12)]),
     stmt(db, 'UPDATE users SET failed_attempts=0,locked_until=NULL,last_login_at=? WHERE id=?', [t, user.id])
   ]);
-  return json({ user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
+  return json({ user: publicUser(user,env) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
 }
 
 function studentFilter(where,args,user,studentIds){
@@ -559,17 +560,17 @@ async function route(request, env, identity) {
       if(!(error instanceof HttpError)||error.status!==401)throw error;
       return json({initialized:!!(await first(env.DB,'SELECT id FROM users LIMIT 1')),user:null});
     }
-    if(user.must_change_password)return json({initialized:true,user:publicUser(user)});
+    if(user.must_change_password)return json({initialized:true,user:publicUser(user,env)});
     const semesters=await semesterRows(db);
     const semester=semesters.find(s=>s.id===url.searchParams.get('semester'))||semesters.find(s=>s.status==='current')||semesters[0];
     const initial=semester?await summary(db,user,semester.id,semester):null;
-    return json({initialized:true,user:publicUser(user),semesters,initial});
+    return json({initialized:true,user:publicUser(user,env),semesters,initial});
   }
   const user = await authenticate();
   if(user.role==='advisor'&&method==='POST'&&['/api/logout','/api/password'].includes(path)){
     return advisorAccess.ownAction(request,env,user,path);
   }
-  if (path === '/api/me' && method === 'GET') return json({ user: publicUser(user) });
+  if (path === '/api/me' && method === 'GET') return json({ user: publicUser(user,env) });
   if (path === '/api/logout' && method === 'POST') {
     await stmt(db, 'UPDATE sessions SET revoked_at=? WHERE id=?', [now(), user.session_id]).run();
     return json({ saved: true }, 200, { 'Set-Cookie': sessionCookie('', request, true) });
@@ -589,7 +590,7 @@ async function route(request, env, identity) {
       statements.push(stmt(db,"UPDATE agent_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE account_type='class' AND account_id=? AND revoked_at IS NULL",[t,user.id]));
     }
     await db.batch(statements);
-    return json({ saved: true, user: publicUser({...user,must_change_password:0}) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
+    return json({ saved: true, user: publicUser({...user,must_change_password:0},env) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   }
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
   if(path==='/api/agent-tokens')return agent.manageTokens(request,env,db,user,url);
