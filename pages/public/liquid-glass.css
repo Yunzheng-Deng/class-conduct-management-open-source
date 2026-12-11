@@ -73,7 +73,7 @@ body::before {
 }
 .shell .sidebar .brand { margin: 0 4px 28px; gap: 10px; }
 .shell .system-brand-badge { width: 36px; height: 36px; flex-basis: 36px; }
-.shell .brand strong { color: #13221d; font-size: 20px; }
+.shell .brand strong { color: #13221d; font-size: 22px; }
 .shell .brand small { color: #4b5f57; font-size: 10px; }
 .shell .nav { gap: 18px; }
 .shell .nav-group-title { color: #4b5f57; letter-spacing: 1px; font-weight: 600; }
@@ -198,7 +198,7 @@ dialog .dialog-close { background: rgba(246,250,248,.76); box-shadow: inset 0 1p
 }
 @media (min-width:768px) and (max-width:1199px) {
   .shell .sidebar { width: calc(100% - 16px); margin-left: 8px; margin-right: 8px; }
-  .shell .brand strong { font-size: 17px; }
+  .shell .brand strong { font-size: 19px; }
   .shell .system-brand-badge { width: 32px; height: 32px; flex-basis: 32px; }
   .shell .sidebar .brand { gap: 7px; }
   .shell .topbar { margin-left: 16px; margin-right: 16px; padding: 16px; }
@@ -210,7 +210,7 @@ dialog .dialog-close { background: rgba(246,250,248,.76); box-shadow: inset 0 1p
   .shell .topbar { top: 8px; margin: 8px 12px 0; min-height: 74px; padding: 12px; border-radius: 22px; }
   .shell .content { padding: 24px 16px 40px; }
   .shell .card,.shell .metric { border-radius: 22px; }
-  .shell .sidebar .brand strong { font-size: 20px; }
+  .shell .sidebar .brand strong { font-size: 22px; }
   .login-page .login-band-top { height: 150px; }
   .login-page .login-form-area { padding: 0 16px 32px; }
   .login-page .login-form-card { margin-top: -38px; padding: 30px 24px 36px; border-radius: 28px; }

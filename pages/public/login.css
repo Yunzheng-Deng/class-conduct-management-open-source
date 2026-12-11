@@ -85,13 +85,6 @@
   .login-page .login-spinner { animation-duration: 1.8s; }
 }
 
-@font-face {
-  font-family: "Class System Brush";
-  src: url('/fonts/ClassSystemBrush.woff') format('woff');
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
 .login-page .system-badge {
   display: block;
   width: 112px;
@@ -100,13 +93,13 @@
   margin-bottom: var(--space-16);
 }
 .login-page .login-form-card h1 {
-  font-family: "Class System Brush", "STKaiti", "KaiTi", serif;
-  font-size: 32px;
+  font-family: "STXingkai", "华文行楷", "Xingkai SC", "STKaiti", "Kaiti SC", "KaiTi", serif;
+  font-size: 34px;
   font-weight: 400;
-  line-height: 1.5;
-  letter-spacing: 0;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
 }
 @media (max-width: 767.98px) {
   .login-page .system-badge { width: 96px; height: 96px; }
-  .login-page .login-form-card h1 { font-size: 28px; }
+  .login-page .login-form-card h1 { font-size: 29px; }
 }

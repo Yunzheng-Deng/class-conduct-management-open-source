@@ -249,7 +249,18 @@ html { overscroll-behavior-y: none; }
   object-fit: contain;
 }
 .shell .brand strong {
-  font-family: "Class System Brush", "STKaiti", "KaiTi", serif;
-  font-size: 21px;
+  font-family: "STXingkai", "华文行楷", "Xingkai SC", "STKaiti", "Kaiti SC", "KaiTi", serif;
+  font-size: 22px;
   font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+}
+.shell .brand .brand-class-no {
+  font-family: "Georgia", "Times New Roman", "PingFang SC", serif;
+  font-size: 0.82em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-primary);
+  margin: 0 2px;
+  vertical-align: 0.5px;
 }
