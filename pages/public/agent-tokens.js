@@ -3,13 +3,14 @@ export function openAgentTokens({user,api,esc,dateTime,openDialog,busy,toast}){
     <form id="agent-token-form" autocomplete="off">
       <label for="agent-label">名称</label><input id="agent-label" name="label" required maxlength="60">
       <label for="agent-days">有效期</label><select id="agent-days" name="days"><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="permanent">永久</option></select>
-      <button class="primary" type="submit">签发令牌</button>
+      <div class="form-footer"><button class="primary" type="submit">签发令牌</button></div>
     </form>
-    <div id="agent-issued" hidden>
+    <div id="agent-issued" hidden style="margin-top:16px">
       <label for="agent-secret">新令牌（仅显示一次）</label>
       <input id="agent-secret" type="text" readonly autocomplete="off" spellcheck="false">
-      <button type="button" id="agent-copy">复制令牌</button>
+      <div class="form-footer"><button type="button" id="agent-copy">复制令牌</button></div>
     </div>
+    <hr class="hr">
     <h3>有效令牌</h3><div id="agent-token-list" aria-live="polite">正在读取…</div>`);
   const dialog=document.querySelector('#dialog');
   const form=dialog.querySelector('#agent-token-form'),issued=dialog.querySelector('#agent-issued');

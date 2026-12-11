@@ -116,14 +116,26 @@
 .shell.student-shell .nav-group { flex-direction: row; }
 .shell.student-shell .nav button { white-space: nowrap; min-height: var(--mobile-control-height); height: var(--mobile-control-height); }
 .shell.student-shell .topbar { top: var(--student-nav-height); }
+.shell .mobile-summary-list, .shell .mobile-users-list { display: none; }
+.shell .mobile-summary-stats { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: var(--font-13); margin: 8px 0 0; color: var(--color-muted); }
+.shell .settings-wrap { max-width: 640px; }
+.shell .settings-wrap #password-root { max-width: 100%; }
 @media (max-width: 767.98px) {
   button, .shell button { min-height: var(--mobile-control-height); }
   .shell .sidebar button { min-height: var(--mobile-control-height); }
   .shell .topbar { flex-wrap: nowrap; min-height: 0; }
-  .shell .topbar-context { flex: 1 1 0; }
+  .shell .topbar-context { flex: 1 1 0; gap: 8px; }
+  .shell .identity { padding: 0 6px; }
   .shell .identity-text { white-space: nowrap; }
   .shell .semester-context { flex: 1 1 0; overflow: hidden; }
-  .shell #semester-picker { text-overflow: ellipsis; }
+  .shell .semester-context label { margin-bottom: 2px; }
+  .shell #semester-picker { text-overflow: ellipsis; padding-right: 16px; }
+  .shell .page-head { flex-wrap: wrap; align-items: center; }
+  .shell .page-head > button { white-space: nowrap; flex-shrink: 0; }
+  .shell .table-title { flex-wrap: wrap; gap: 10px 12px; }
+  .shell .export-choice button { white-space: nowrap; flex-shrink: 0; }
+  .shell .summary-table-wrap, .shell .users-table-wrap { display: none; }
+  .shell .mobile-summary-list, .shell .mobile-users-list { display: block; }
 }
 
 .shell .summary-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }

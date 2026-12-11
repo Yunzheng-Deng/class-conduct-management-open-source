@@ -115,11 +115,11 @@ body {
 .shell .identity,.shell #nav-toggle { background-color: rgba(255,255,255,.28); border-color: transparent; box-shadow: none; }
 .shell .nav-backdrop { background: rgba(30,49,37,.16); border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 .login-page .login-band-top {
-  height: clamp(180px,24svh,240px);
+  height: clamp(150px,20svh,210px);
   background: radial-gradient(ellipse at 23% 0%,rgba(107,156,121,.34),transparent 66%),radial-gradient(ellipse at 83% 8%,rgba(173,204,184,.54),transparent 65%);
 }
 .login-page .login-band-top::before,.login-page .login-band-top::after { opacity: .45; border-color: rgba(255,255,255,.70); }
-.login-page .login-form-area { padding-bottom: 48px; }
+.login-page .login-form-area { padding-bottom: 32px; }
 .login-page .login-form-card { margin-top: -58px; border-radius: 32px; background: rgba(255,255,255,.67); box-shadow: var(--shadow-overlay); }
 .login-page .login-field input { height: 48px; }
 .login-page .login-toggle-password { border: 0; box-shadow: none; background: transparent; border-radius: 14px; }
@@ -166,9 +166,23 @@ dialog .dialog-close { background: rgba(255,255,255,.48); box-shadow: inset 0 1p
 @media (max-width:767.98px) {
   :root { --glass-blur: 18px; }
   body { background-attachment: scroll; }
-  .shell .sidebar { width: min(280px,calc(100vw - 32px)); margin: 12px; top: 0; height: calc(100dvh - 24px); transform: translateX(calc(-100% - 24px)); }
-  .shell.nav-open .sidebar { transform: translateX(0); }
-  .shell .topbar { top: 8px; margin: 8px 12px 0; min-height: 74px; padding: 12px; border-radius: 22px; }
+  .shell .sidebar {
+    width: min(280px,calc(100vw - 32px)); margin: 12px; top: 0; height: calc(100dvh - 24px);
+    padding: 18px 12px 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    transform: translateX(calc(-100% - 48px)); opacity: 0; visibility: hidden; pointer-events: none;
+    transition: transform .2s ease, opacity .18s ease, visibility 0s linear .2s;
+  }
+  .shell.nav-open .sidebar {
+    transform: translateX(0); opacity: 1; visibility: visible; pointer-events: auto;
+    transition: transform .2s ease, opacity .18s ease, visibility 0s linear 0s;
+  }
+  .shell .sidebar .brand { margin-bottom: 14px; }
+  .shell .nav { gap: 10px; }
+  .shell .nav-group { gap: 3px; }
+  .shell .nav-group-title { margin-bottom: 4px; }
+  .shell .nav button { height: 42px; min-height: 42px; }
+  .shell .side-note { margin-top: 14px; padding-top: 12px; }
+  .shell .topbar { top: 8px; margin: 8px 12px 0; min-height: 68px; padding: 10px 12px; gap: 6px; border-radius: 22px; }
   .shell .content { padding: 24px 16px 40px; }
   .shell .card,.shell .metric { border-radius: 22px; }
   .shell .sidebar .brand strong { font-size: 20px; }
