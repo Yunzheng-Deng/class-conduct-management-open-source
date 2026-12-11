@@ -1,6 +1,7 @@
 import {attendanceCountItems} from './attendance-counts.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
 import {createFeedbackRoutes} from './feedback.js';
+import {createDeveloperFeedbackRoutes} from './developer-feedback.js';
 import {isAgentClass,createAgentRoutes} from './agent.js';
 import {createAdvisorCadres} from './advisor-cadres.js';
 import {createAdvisorAccess} from './advisor.js';
@@ -515,6 +516,7 @@ async function logs(db, user, params) {
 }
 
 const feedbackRoutes=createFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid});
+const developerFeedbackRoutes=createDeveloperFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid});
 const advisorCadres=createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,now,offices:OFFICES});
 const advisorAccess=createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword,verifyPassword,digest,sessionCookie,publicUser,passwordPolicy,body,now,hours,uuid,hex});
 const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter});
@@ -593,6 +595,7 @@ async function route(request, env, identity) {
   if(path==='/api/agent-tokens')return agent.manageTokens(request,env,db,user,url);
   advisorAccess.authorize(request,user,path);
   if(path==='/api/feedback'||path.startsWith('/api/feedback/'))return feedbackRoutes(request,db,user,url);
+  if(path==='/api/developer-feedback')return developerFeedbackRoutes(request,db,user,url,env);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
     return advisorCadres({request,db,user,path,url});
   }
