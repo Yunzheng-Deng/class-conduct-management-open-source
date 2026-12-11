@@ -1,4 +1,4 @@
-/* Pure crystal Liquid Glass travelling lens with clean droplet fusion during motion only. */
+/* Lightweight smooth Liquid Glass travelling lens with motion-only droplet fusion. */
 .shell .nav.liquid-nav-ready { position: relative; isolation: isolate; }
 .shell .nav.liquid-nav-ready button[data-nav] { z-index: 2; border-radius: 999px; }
 .shell .nav.liquid-nav-ready button[data-nav].active,
@@ -6,7 +6,7 @@
 .shell .nav.liquid-nav-ready button[data-nav].active::before,
 .shell .nav.liquid-nav-ready button[data-nav].active::after { display: none; }
 
-/* 仅在切页动画与拖拽期间显示的 Metaball 水滴融合层，静止时自动隐藏杜绝双高亮 */
+/* 仅在切换和拖拽瞬间显示的融合层 */
 .shell .nav .nav-liquid-goo {
   position: absolute; inset: 0; z-index: 0; pointer-events: none;
   filter: url(#lg-gooey);
@@ -14,51 +14,45 @@
 .shell .nav .nav-liquid-blob,
 .shell .nav .nav-liquid-drop {
   position: absolute; left: 0; top: 0; border-radius: 999px; transform-origin: 0 0;
-  background: rgba(255, 255, 255, 0.78);
-  will-change: transform, opacity;
+  background: rgba(246, 250, 248, 0.84);
 }
 .shell .nav .nav-liquid-drop { opacity: 0; }
 
-/* 纯净水晶液态胶囊（无发黄暖色，仅纯净白光与淡冰青折射边） */
+/* 柔和护眼液态胶囊（去掉高耗电 SVG 位移滤镜，保留轻盈透明质感） */
 .shell .nav .nav-liquid-lens {
   position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; margin: 0; border-radius: 999px; transform-origin: 0 0;
-  border: 1px solid rgba(255, 255, 255, 0.96);
-  background: linear-gradient(150deg, rgba(255,255,255,0.72) 0%, rgba(255,255,255,0.28) 52%, rgba(255,255,255,0.56) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  background: linear-gradient(150deg, rgba(249,252,250,0.88) 0%, rgba(236,244,240,0.68) 100%);
   box-shadow:
-    inset 0 2px 1.5px rgba(255,255,255,0.98),
-    inset 1px 0 1px rgba(255,255,255,0.65),
-    inset 0 -1.5px 2px rgba(15, 42, 32, 0.08),
-    0 7px 18px rgba(15, 42, 32, 0.10),
-    0 1.5px 4px rgba(15, 42, 32, 0.05);
-  backdrop-filter: url(#lg-refract) blur(6px) saturate(200%) brightness(1.04);
-  -webkit-backdrop-filter: blur(12px) saturate(190%) brightness(1.04);
-  will-change: transform;
+    inset 0 1px 0 rgba(255,255,255,0.92),
+    inset 0 -1px 1.5px rgba(15, 42, 32, 0.07),
+    0 5px 14px rgba(15, 42, 32, 0.09);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  backdrop-filter: blur(8px) saturate(135%);
 }
 .shell .nav .nav-liquid-lens::before {
   content: ""; position: absolute; inset: 2px; border-radius: inherit; pointer-events: none;
-  border: 1px solid rgba(255, 255, 255, 0.62);
-  background: linear-gradient(180deg, rgba(255,255,255,0.68), transparent 32%, transparent 74%, rgba(210,242,230,0.30));
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  background: linear-gradient(180deg, rgba(255,255,255,0.50), transparent 34%, transparent 76%, rgba(196,226,214,0.22));
 }
 
 .shell .nav.liquid-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 .shell .nav.liquid-dragging .nav-liquid-lens {
   box-shadow:
-    inset 0 2px 2.5px #fff,
-    inset 0 -2px 2.5px rgba(15,42,32,0.10),
-    0 12px 26px rgba(15, 42, 32, 0.14);
-  background: linear-gradient(150deg, rgba(255,255,255,0.82), rgba(255,255,255,0.34) 52%, rgba(255,255,255,0.64));
+    inset 0 1.5px 1px rgba(255,255,255,0.95),
+    0 10px 22px rgba(15, 42, 32, 0.13);
 }
 .shell .nav.liquid-dragging button[data-nav] { background: transparent; cursor: grabbing; }
-.shell .nav.liquid-dragging button[data-nav].liquid-preview { color: #0f172a; font-weight: 600; }
+.shell .nav.liquid-dragging button[data-nav].liquid-preview { color: #13221d; font-weight: 600; }
 .shell.student-shell .nav.liquid-nav-ready { touch-action: pan-y; }
 
 @media (prefers-reduced-transparency:reduce) {
   .shell .nav .nav-liquid-goo { display: none; }
-  .shell .nav .nav-liquid-lens { background: #ffffff; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .shell .nav .nav-liquid-lens { background: #f2f7f4; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 @media (prefers-contrast:more) {
   .shell .nav .nav-liquid-goo { display: none; }
-  .shell .nav .nav-liquid-lens { background: #fff; border-color: #334155; }
+  .shell .nav .nav-liquid-lens { background: #f8fbf9; border-color: #334155; }
 }
 @media (prefers-reduced-motion:reduce) {
   .shell .nav .nav-liquid-goo { display: none; }

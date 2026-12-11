@@ -1,61 +1,70 @@
-/* Pure Liquid Glass UI layer: crystal translucency, clean specular rim, high-contrast typography. Layout geometry stays untouched. */
+/* Smooth, eye-friendly Liquid Glass UI layer: low-glare sage-mist tone, GPU-lightweight scrolling, high-contrast typography. */
 :root {
   --color-primary: #1a6b4c;
   --color-primary-hover: #13573d;
   --color-deep: #103f2d;
-  --color-primary-soft: #e3f2eb;
-  --color-success: #0d7a49;
-  --color-background: #ebf3ef;
-  --color-text: #0f172a;
-  --color-text-secondary: #334155;
-  --color-muted: #475569;
-  --color-line: rgba(15, 23, 42, .10);
-  --color-surface: #ffffff;
+  --color-primary-soft: #dcebe3;
+  --color-success: #0d7446;
+  --color-background: #dde8e2;
+  --color-text: #13221d;
+  --color-text-secondary: #33463f;
+  --color-muted: #4b5f57;
+  --color-line: rgba(19, 34, 29, .11);
+  --color-surface: #f2f7f4;
   --radius-control: 15px;
   --radius-card: 26px;
-  --glass-panel: linear-gradient(160deg, rgba(255,255,255,.78) 0%, rgba(255,255,255,.58) 58%, rgba(255,255,255,.72) 100%);
-  --glass-chrome: linear-gradient(155deg, rgba(255,255,255,.68) 0%, rgba(255,255,255,.44) 55%, rgba(255,255,255,.60) 100%);
-  --glass-input: rgba(255,255,255,.80);
-  --glass-stroke: rgba(255,255,255,.88);
-  --glass-blur: 22px;
+  --glass-panel: linear-gradient(160deg, rgba(246,250,248,.92) 0%, rgba(238,245,241,.88) 100%);
+  --glass-chrome: linear-gradient(155deg, rgba(238,245,241,.82) 0%, rgba(228,238,233,.72) 100%);
+  --glass-input: rgba(247,250,248,.88);
+  --glass-stroke: rgba(255,255,255,.68);
+  --glass-blur: 12px;
   --glass-shadow:
-    inset 0 1.5px 0.5px rgba(255,255,255,.98),
-    inset 1px 0 0.5px rgba(255,255,255,.55),
-    inset 0 -1px 1.5px rgba(15,42,32,.06),
-    0 14px 36px rgba(15,42,32,.075),
-    0 2px 6px rgba(15,42,32,.035);
+    inset 0 1px 0 rgba(255,255,255,.76),
+    inset 0 -1px 1px rgba(15,42,32,.06),
+    0 10px 26px rgba(15,42,32,.07),
+    0 2px 5px rgba(15,42,32,.035);
   --shadow-card: var(--glass-shadow);
   --shadow-overlay:
-    inset 0 1.5px 0.5px rgba(255,255,255,.98),
-    inset 0 -1px 2px rgba(15,42,32,.07),
-    0 24px 64px rgba(15,42,32,.12),
-    0 4px 12px rgba(15,42,32,.045);
+    inset 0 1px 0 rgba(255,255,255,.80),
+    inset 0 -1px 1.5px rgba(15,42,32,.07),
+    0 20px 52px rgba(15,42,32,.14),
+    0 4px 12px rgba(15,42,32,.05);
 }
 body {
   color: var(--color-text);
-  background:
-    radial-gradient(54% 46% at 8% 10%, rgba(22, 163, 114, .22), transparent 58%),
-    radial-gradient(48% 44% at 92% 18%, rgba(20, 184, 166, .20), transparent 56%),
-    radial-gradient(56% 50% at 68% 88%, rgba(110, 214, 168, .22), transparent 60%),
-    linear-gradient(155deg, #e8f3ee 0%, #f3f8f6 52%, #e6f2ee 100%);
-  background-attachment: fixed;
+  background: #dde8e2;
   -webkit-tap-highlight-color: rgba(26, 107, 76, .10);
+}
+/* 独立 GPU 合成背景层，替代 background-attachment: fixed，消除滚动重绘 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(54% 46% at 8% 10%, rgba(22, 148, 104, .18), transparent 58%),
+    radial-gradient(48% 44% at 92% 18%, rgba(20, 158, 148, .16), transparent 56%),
+    radial-gradient(56% 50% at 68% 88%, rgba(96, 186, 146, .18), transparent 60%),
+    linear-gradient(155deg, #d9e6df 0%, #e4ede8 52%, #d8e5e1 100%);
 }
 .shell,.shell .workspace,.login-page,.login-page .login-form-area { background: transparent; }
 
-/* 注意：绝不在此覆盖 position，保留 shell.css 的 sticky/fixed 原始排版 */
-.shell .card,.shell .metric,.shell .sidebar,.shell .topbar,.login-page .login-form-card,dialog {
+/* 普通滚动内容卡片去掉 backdrop-filter，大幅提升滚动帧率 */
+.shell .card,.shell .metric,.login-page .login-form-card {
   background: var(--glass-panel);
   border: 1px solid var(--glass-stroke);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(1.03);
-  backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(1.03);
 }
-.shell .sidebar,.shell .topbar,.login-page .login-form-card,dialog {
+/* 仅真正悬浮的框架层使用轻量模糊（12px，无过曝提亮） */
+.shell .sidebar,.shell .topbar,dialog {
   background: var(--glass-chrome);
-  -webkit-backdrop-filter: blur(20px) saturate(200%) brightness(1.04);
-  backdrop-filter: blur(20px) saturate(200%) brightness(1.04);
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
 }
 .shell .sidebar {
   width: calc(100% - 24px); height: calc(100dvh - 24px); min-height: 0;
@@ -64,114 +73,114 @@ body {
 }
 .shell .sidebar .brand { margin: 0 4px 28px; gap: 10px; }
 .shell .system-brand-badge { width: 36px; height: 36px; flex-basis: 36px; }
-.shell .brand strong { color: #0f172a; font-size: 20px; }
-.shell .brand small { color: #475569; font-size: 10px; }
+.shell .brand strong { color: #13221d; font-size: 20px; }
+.shell .brand small { color: #4b5f57; font-size: 10px; }
 .shell .nav { gap: 18px; }
-.shell .nav-group-title { color: #475569; letter-spacing: 1px; font-weight: 600; }
+.shell .nav-group-title { color: #4b5f57; letter-spacing: 1px; font-weight: 600; }
 .shell .nav button {
-  color: #334155; border-radius: 18px; border: 1px solid transparent;
+  color: #2f433c; border-radius: 18px; border: 1px solid transparent;
   padding: 0 12px; gap: 10px; font-weight: 500;
-  transition: background-color 180ms ease,box-shadow 180ms ease,border-color 180ms ease,color 180ms ease,transform 180ms ease;
+  transition: background-color 160ms ease,box-shadow 160ms ease,border-color 160ms ease,color 160ms ease;
 }
 .shell .nav button svg { opacity: .82; }
 .shell .nav button.active {
-  background: linear-gradient(148deg,rgba(255,255,255,.94),rgba(255,255,255,.60));
-  color: #0f172a; border-color: rgba(255,255,255,.98);
-  box-shadow: inset 0 1.5px 1px #fff, 0 6px 16px rgba(15,42,32,.08); font-weight: 600;
+  background: linear-gradient(150deg,rgba(248,252,250,.92),rgba(235,244,239,.78));
+  color: #13221d; border-color: rgba(255,255,255,.82);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.90), 0 4px 12px rgba(15,42,32,.08); font-weight: 600;
 }
 .shell .nav button.active svg { opacity: 1; color: var(--color-primary); }
-.shell .side-note { color: #475569; border-color: rgba(15,23,42,.10); }
+.shell .side-note { color: #4b5f57; border-color: rgba(19,34,29,.10); }
 .shell .topbar {
   top: 12px; margin: 12px 24px 0; min-height: 84px; padding: 16px 24px;
   border-radius: 24px;
 }
-.shell .topbar #semester-picker,.shell .topbar #class-picker { background-color: transparent; color: #0f172a; }
-.shell #semester-status { background: rgba(26, 107, 76, .12); color: #14533a; border: 1px solid rgba(255,255,255,.78); border-radius: 8px; font-weight: 600; }
-.shell .identity { border-radius: 18px; color: #0f172a; }
-.shell .identity:hover,.shell .identity[aria-current="page"] { background: rgba(255,255,255,.68); color: #0f172a; }
-.shell .user-avatar { background: linear-gradient(145deg, #1d6f4e, #134a34); border: 1px solid rgba(255,255,255,.88); color: #ffffff; font-weight: 700; }
+.shell .topbar #semester-picker,.shell .topbar #class-picker { background-color: transparent; color: #13221d; }
+.shell #semester-status { background: rgba(26, 107, 76, .13); color: #14533a; border: 1px solid rgba(255,255,255,.65); border-radius: 8px; font-weight: 600; }
+.shell .identity { border-radius: 18px; color: #13221d; }
+.shell .identity:hover,.shell .identity[aria-current="page"] { background: rgba(248,252,250,.68); color: #13221d; }
+.shell .user-avatar { background: linear-gradient(145deg, #1d6f4e, #134a34); border: 1px solid rgba(255,255,255,.72); color: #f4faf7; font-weight: 700; }
 .shell .content { padding-top: 30px; }
 .shell .card,.shell .metric { border-radius: 26px; }
-.shell .metric span { color: #475569; font-weight: 500; }
-.shell .metric strong { color: #0f172a; }
-.shell .metric small { color: #64748b; }
-.shell h1,.shell h2,.shell h3 { color: #0f172a; }
-.shell .muted { color: #475569; }
-.shell .table-wrap { border-color: rgba(255,255,255,.90); border-radius: 18px; background: rgba(255,255,255,.76); }
-.shell table { background: transparent; color: #0f172a; }
-.shell th { background: rgba(241, 246, 244, .92); color: #334155; font-weight: 600; }
-.shell td { border-bottom-color: rgba(15, 23, 42, .07); color: #0f172a; }
-.shell .positive { color: #0d7a49 !important; }
-.shell .negative { color: #be2c3e !important; }
+.shell .metric span { color: #4b5f57; font-weight: 500; }
+.shell .metric strong { color: #13221d; }
+.shell .metric small { color: #5b7068; }
+.shell h1,.shell h2,.shell h3 { color: #13221d; }
+.shell .muted { color: #4b5f57; }
+.shell .table-wrap { border-color: rgba(255,255,255,.72); border-radius: 18px; background: rgba(246,250,248,.86); }
+.shell table { background: transparent; color: #13221d; }
+.shell th { background: #e3ece7; color: #2f433c; font-weight: 600; }
+.shell td { border-bottom-color: rgba(19, 34, 29, .08); color: #13221d; }
+.shell .positive { color: #0d7446 !important; }
+.shell .negative { color: #b8293a !important; }
 .shell .student-check,.shell .record-card,.shell .cadre-person,.shell .reason-card {
-  background: rgba(255,255,255,.72); border-color: rgba(255,255,255,.92); border-radius: 17px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.94); color: #0f172a;
+  background: rgba(244,249,246,.82); border-color: rgba(255,255,255,.76); border-radius: 17px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.78); color: #13221d;
 }
-.shell .student-check:has(input:checked) { background: rgba(212,238,224,.82); border-color: rgba(26,107,76,.36); }
-.shell .points-preview { background: rgba(227,242,234,.76); border-color: rgba(26,107,76,.28); border-radius: 18px; color: #0f172a; }
-.shell .notice:not(.warn):not(.error),.login-page .auth-content .notice:not(.warn):not(.error) { background: rgba(226,242,233,.88); color: #14533a; }
-.shell .notice.warn { background: rgba(254,243,215,.94); color: #784f14; }
-.shell .notice.error,.login-page .login-error { background: rgba(254,236,238,.95); color: #a12332; }
-.shell .badge { background: rgba(226,242,233,.90); color: #14533a; border-radius: 9px; font-weight: 600; }
-.shell .role-admin { background: rgba(248,236,204,.94); color: #694b16; }
-.shell .role-cadre { background: rgba(224,236,248,.94); color: #1e4b6e; }
-.shell .role-student { background: rgba(224,240,231,.94); color: #14533a; }
+.shell .student-check:has(input:checked) { background: rgba(206,232,218,.84); border-color: rgba(26,107,76,.36); }
+.shell .points-preview { background: rgba(218,236,226,.80); border-color: rgba(26,107,76,.28); border-radius: 18px; color: #13221d; }
+.shell .notice:not(.warn):not(.error),.login-page .auth-content .notice:not(.warn):not(.error) { background: rgba(216,235,224,.88); color: #14533a; }
+.shell .notice.warn { background: rgba(248,236,204,.92); color: #704910; }
+.shell .notice.error,.login-page .login-error { background: rgba(250,228,231,.94); color: #9c202e; }
+.shell .badge { background: rgba(216,235,224,.90); color: #14533a; border-radius: 9px; font-weight: 600; }
+.shell .role-admin { background: rgba(242,229,196,.92); color: #664714; }
+.shell .role-cadre { background: rgba(216,230,242,.92); color: #1d496b; }
+.shell .role-student { background: rgba(216,234,224,.92); color: #14533a; }
 :is(.shell,.login-page,dialog) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {
-  border-radius: 15px; background-color: var(--glass-input); border-color: rgba(15,23,42,.13);
-  color: #0f172a; box-shadow: inset 0 1px 2px rgba(15,23,42,.04), 0 1px 0 rgba(255,255,255,.90);
+  border-radius: 15px; background-color: var(--glass-input); border-color: rgba(19,34,29,.15);
+  color: #13221d; box-shadow: inset 0 1px 2px rgba(19,34,29,.04);
 }
-:is(.shell,.login-page,dialog) :is(input,textarea)::placeholder { color: #64748b; opacity: 1; }
+:is(.shell,.login-page,dialog) :is(input,textarea)::placeholder { color: #62766e; opacity: 1; }
 :is(.shell,.login-page,dialog) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):focus {
-  background-color: rgba(255,255,255,.96); border-color: var(--color-primary);
-  outline: 2px solid rgba(26, 107, 76, .18); outline-offset: 2px; box-shadow: inset 0 1px 0 #fff;
+  background-color: #f8fbf9; border-color: var(--color-primary);
+  outline: 2px solid rgba(26, 107, 76, .18); outline-offset: 2px;
 }
 :is(.shell,.login-page,dialog) button {
-  border-radius: 16px; border-color: rgba(255,255,255,.92);
-  background: linear-gradient(155deg, rgba(255,255,255,.84), rgba(255,255,255,.52));
-  color: #0f172a;
-  box-shadow: inset 0 1.5px 0.5px rgba(255,255,255,.98), 0 3px 10px rgba(15,23,42,.05);
+  border-radius: 16px; border-color: rgba(255,255,255,.78);
+  background: linear-gradient(155deg, rgba(248,252,250,.88), rgba(235,243,239,.72));
+  color: #13221d;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.86), 0 2px 8px rgba(15,42,32,.05);
 }
 .shell button.primary,.login-page button.primary,.login-page .login-submit,dialog button.primary {
-  background: linear-gradient(160deg, rgba(32, 132, 92, .94) 0%, #165e42 100%);
-  border: 1px solid rgba(255,255,255,.38); color: #ffffff;
-  box-shadow: inset 0 1.5px 0.5px rgba(255,255,255,.46), 0 6px 16px rgba(20,90,62,.20);
+  background: linear-gradient(160deg, #217b57 0%, #15593e 100%);
+  border: 1px solid rgba(255,255,255,.28); color: #f6fbf8;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.34), 0 5px 14px rgba(20,90,62,.18);
 }
-:is(.shell,.login-page,dialog) button.danger { background: rgba(255,244,245,.88); color: #a12332; border-color: rgba(190,44,62,.22); }
+:is(.shell,.login-page,dialog) button.danger { background: rgba(250,236,238,.88); color: #9c202e; border-color: rgba(184,41,58,.22); }
 :is(.shell,.login-page,dialog) button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 :is(.shell,.login-page,dialog) button:disabled { opacity: .62; cursor: not-allowed; }
 .shell .nav button { background: transparent; box-shadow: none; }
-.shell .nav button.active { background: linear-gradient(148deg,rgba(255,255,255,.94),rgba(255,255,255,.60)); box-shadow: inset 0 1.5px 1px #fff,0 6px 16px rgba(15,42,32,.08); }
-.shell .identity,.shell #nav-toggle { background: rgba(255,255,255,.42); border-color: rgba(255,255,255,.72); box-shadow: inset 0 1px 0 #fff; }
-.shell .nav-backdrop { background: rgba(15,23,42,.20); border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+.shell .nav button.active { background: linear-gradient(150deg,rgba(248,252,250,.92),rgba(235,244,239,.78)); box-shadow: inset 0 1px 0 rgba(255,255,255,.90),0 4px 12px rgba(15,42,32,.08); }
+.shell .identity,.shell #nav-toggle { background: rgba(246,250,248,.58); border-color: rgba(255,255,255,.68); box-shadow: inset 0 1px 0 rgba(255,255,255,.78); }
+.shell .nav-backdrop { background: rgba(15,28,23,.24); border: 0; border-radius: 0; box-shadow: none; }
 .login-page .login-band-top {
   height: clamp(180px,24svh,240px);
-  background: radial-gradient(ellipse at 23% 0%,rgba(22,163,114,.30),transparent 66%),radial-gradient(ellipse at 83% 8%,rgba(20,184,166,.28),transparent 65%);
+  background: radial-gradient(ellipse at 23% 0%,rgba(22,148,104,.24),transparent 66%),radial-gradient(ellipse at 83% 8%,rgba(20,158,148,.22),transparent 65%);
 }
-.login-page .login-band-top::before,.login-page .login-band-top::after { opacity: .45; border-color: rgba(255,255,255,.75); }
+.login-page .login-band-top::before,.login-page .login-band-top::after { opacity: .38; border-color: rgba(255,255,255,.62); }
 .login-page .login-form-area { padding-bottom: 48px; }
 .login-page .login-form-card { margin-top: -58px; border-radius: 32px; box-shadow: var(--shadow-overlay); }
-.login-page .login-form-card h1 { color: #0f172a; }
-.login-page .login-field label { color: #1e293b; }
+.login-page .login-form-card h1 { color: #13221d; }
+.login-page .login-field label { color: #243831; }
 .login-page .login-field input { height: 48px; }
-.login-page .login-toggle-password { border: 0; box-shadow: none; background: transparent; border-radius: 14px; color: #334155; }
+.login-page .login-toggle-password { border: 0; box-shadow: none; background: transparent; border-radius: 14px; color: #33463f; }
 .login-page .login-submit { height: 48px; border-radius: 17px; }
-.login-page .login-reset-note,.login-page .login-remember,.login-page .login-internal-note { color: #475569; }
-.login-page .login-band-bottom { background: rgba(255,255,255,.52); border-top: 1px solid rgba(255,255,255,.78); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-.login-page .login-footer-text { color: #475569; }
-.login-page .login-footer-text strong { color: #0f172a; }
-.login-page .login-band-bottom::after { opacity: .35; }
+.login-page .login-reset-note,.login-page .login-remember,.login-page .login-internal-note { color: #4b5f57; }
+.login-page .login-band-bottom { background: rgba(226,237,231,.78); border-top: 1px solid rgba(255,255,255,.62); }
+.login-page .login-footer-text { color: #4b5f57; }
+.login-page .login-footer-text strong { color: #13221d; }
+.login-page .login-band-bottom::after { opacity: .3; }
 .login-page.auth-page .auth-content input { min-height: 48px; }
-dialog { background: rgba(250,253,252,.88); border-radius: 30px; box-shadow: var(--shadow-overlay); color: #0f172a; }
-dialog::backdrop { background: rgba(15,23,42,.24); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
-dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1px 0 #fff; border-radius: 50%; color: #0f172a; }
-#toast { background: rgba(15, 23, 42, .88); border: 1px solid rgba(255,255,255,.22); color: #fff; border-radius: 22px; box-shadow: inset 0 1px 0 rgba(255,255,255,.22),0 8px 28px rgba(15,23,42,.18); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-.feedback-reply { background: rgba(226,242,233,.78); border-left-color: #1a6b4c; border-radius: 0 16px 16px 0; color: #0f172a; }
+dialog { background: rgba(242,248,245,.94); border-radius: 30px; box-shadow: var(--shadow-overlay); color: #13221d; }
+dialog::backdrop { background: rgba(15,28,23,.28); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+dialog .dialog-close { background: rgba(246,250,248,.76); box-shadow: inset 0 1px 0 rgba(255,255,255,.85); border-radius: 50%; color: #13221d; }
+#toast { background: rgba(19, 34, 29, .90); border: 1px solid rgba(255,255,255,.18); color: #f4faf7; border-radius: 22px; box-shadow: 0 8px 24px rgba(15,28,23,.20); }
+.feedback-reply { background: rgba(216,235,224,.78); border-left-color: #1a6b4c; border-radius: 0 16px 16px 0; color: #13221d; }
 .notice-publication { background: var(--glass-panel); border-color: var(--glass-stroke); border-radius: 24px; box-shadow: var(--glass-shadow); }
 .shell .notice-publication .notice-tile { background: transparent; box-shadow: none; }
-.notice-publication .notice-tile-caption { background: rgba(255,255,255,.68); color: #0f172a; }
-.shell .notice-sheet { background: #fff; }
-.shell .notice-sheet :is(th,td) { background: #fff; border-color: #cbd5e1; color: #0f172a; }
-.shell .notice-sheet thead th { background: #eef4f1; color: #1e293b; }
+.notice-publication .notice-tile-caption { background: rgba(242,247,244,.82); color: #13221d; }
+.shell .notice-sheet { background: #f8fbf9; }
+.shell .notice-sheet :is(th,td) { background: #f8fbf9; border-color: #c5d2cc; color: #13221d; }
+.shell .notice-sheet thead th { background: #e3ece7; color: #1f322b; }
 .shell.student-shell { --student-nav-height: 88px; }
 .shell.student-shell .sidebar {
   top: 12px; width: calc(100% - 32px); max-width: 600px; height: 64px;
@@ -182,10 +191,10 @@ dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1p
 .shell.student-shell .nav button { justify-content: center; gap: 7px; padding: 0 8px; min-width: 0; font-size: 13px; border-radius: 18px; }
 .shell.student-shell .topbar { top: var(--student-nav-height); }
 @media (hover:hover) and (pointer:fine) {
-  :is(.shell,.login-page,dialog) button:not(:disabled):hover { background: linear-gradient(155deg, rgba(255,255,255,.96), rgba(255,255,255,.72)); border-color: #ffffff; }
-  .shell .nav button:not(.active):hover { background: rgba(255,255,255,.42); color: #0f172a; }
-  .shell button.primary:not(:disabled):hover,.login-page button.primary:not(:disabled):hover,.login-page .login-submit:not(:disabled):hover,dialog button.primary:not(:disabled):hover { background: linear-gradient(160deg, rgba(36, 144, 100, .96), #14533a); color: #fff; }
-  :is(.shell,.login-page,dialog) button.danger:not(:disabled):hover { background: #fce8ea; color: #8c1b28; }
+  :is(.shell,.login-page,dialog) button:not(:disabled):hover { background: linear-gradient(155deg, rgba(252,254,253,.96), rgba(241,247,244,.86)); border-color: rgba(255,255,255,.92); }
+  .shell .nav button:not(.active):hover { background: rgba(248,252,250,.48); color: #13221d; }
+  .shell button.primary:not(:disabled):hover,.login-page button.primary:not(:disabled):hover,.login-page .login-submit:not(:disabled):hover,dialog button.primary:not(:disabled):hover { background: linear-gradient(160deg, #25875f, #135239); color: #fff; }
+  :is(.shell,.login-page,dialog) button.danger:not(:disabled):hover { background: #f7dce0; color: #871925; }
 }
 @media (min-width:768px) and (max-width:1199px) {
   .shell .sidebar { width: calc(100% - 16px); margin-left: 8px; margin-right: 8px; }
@@ -195,8 +204,7 @@ dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1p
   .shell .topbar { margin-left: 16px; margin-right: 16px; padding: 16px; }
 }
 @media (max-width:767.98px) {
-  :root { --glass-blur: 18px; }
-  body { background-attachment: scroll; }
+  :root { --glass-blur: 10px; }
   .shell .sidebar { width: min(280px,calc(100vw - 32px)); margin: 12px; top: 0; height: calc(100dvh - 24px); transform: translateX(calc(-100% - 48px)); }
   .shell.nav-open .sidebar { transform: translateX(0); }
   .shell .topbar { top: 8px; margin: 8px 12px 0; min-height: 74px; padding: 12px; border-radius: 22px; }
@@ -215,25 +223,26 @@ dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1p
   dialog { padding: 28px 20px; border-radius: 26px; }
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-  :root { --glass-panel: #f8fbf9; --glass-chrome: #edf4f0; --glass-input: #fff; }
-  .login-page .login-form-card,dialog { background: #f8fbf9; }
+  :root { --glass-panel: #f0f5f2; --glass-chrome: #e5eee9; --glass-input: #f7faf8; }
+  .login-page .login-form-card,dialog { background: #f0f5f2; }
 }
 @media (prefers-reduced-transparency:reduce) {
-  :root { --glass-panel: #f8fbf9; --glass-chrome: #edf4f0; --glass-input: #fff; }
-  .shell .card,.shell .metric,.shell .sidebar,.shell .topbar,.login-page .login-form-card,dialog,.login-page .login-band-bottom,#toast,.shell .nav-backdrop,dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .login-page .login-form-card,dialog { background: #f8fbf9; }
+  :root { --glass-panel: #f0f5f2; --glass-chrome: #e5eee9; --glass-input: #f7faf8; }
+  .shell .sidebar,.shell .topbar,dialog,dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .login-page .login-form-card,dialog { background: #f0f5f2; }
 }
 @media (prefers-contrast:more) {
-  :root { --glass-panel: #fff; --glass-chrome: #f4f7f5; --glass-input: #fff; --color-muted: #1e293b; --glass-stroke: #64748b; }
-  .shell .nav button.active { background: #fff; color: #0f172a; border-color: #334155; }
+  :root { --glass-panel: #f5f9f7; --glass-chrome: #eaf1ed; --glass-input: #f8fbf9; --color-muted: #1e293b; --glass-stroke: #64748b; }
+  .shell .nav button.active { background: #f8fbf9; color: #0f172a; border-color: #334155; }
 }
 @media (prefers-reduced-motion:reduce) {
   :is(.shell,.login-page,dialog) button { transition: none !important; }
 }
 @media print {
   body,.shell,.shell .workspace { background: #fff; }
-  .shell .card,.shell .metric { background: #fff; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body::before { display: none; }
+  .shell .card,.shell .metric { background: #fff; border-radius: 0; box-shadow: none; }
 }
 
-.shell .student-check small { color: #475569; }
+.shell .student-check small { color: #4b5f57; }
 @media (max-width:359.98px) { .shell.student-shell .nav button { font-size: 11px; gap: 4px; padding: 0 5px; } }
