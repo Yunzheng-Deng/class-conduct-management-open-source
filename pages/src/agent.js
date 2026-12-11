@@ -103,7 +103,14 @@ export function createAgentRoutes({
     const permanent=data.days===null;
     if(!permanent&&(!Number.isInteger(data.days)||data.days<1||data.days>30))fail(400,'有效期须为1至30天或永久');
     const id=uuid(),expiresAt=permanent?permanentExpiry:hours(data.days*24);
-    const cutoffs=accountType==='class'?await historyCutoffs(db,user.id):{allTs:null,writeTs:null};
+    const [existingTokens,cutoffs]=await Promise.all([
+      all(db,`SELECT scope,created_at FROM agent_tokens
+        WHERE class_number=? AND account_type=? AND account_id=? AND revoked_at IS NULL AND expires_at>?
+          AND password_fingerprint=?`,[...owner,t,fingerprint]),
+      accountType==='class'?historyCutoffs(db,user.id):Promise.resolve({allTs:null,writeTs:null})
+    ]);
+    const activeCount=accountType==='class'?existingTokens.filter(row=>!isSuperseded(row,cutoffs)).length:existingTokens.length;
+    if(activeCount>=30)fail(409,'有效接入令牌已达上限（30个），请先撤销不再使用的令牌');
     const floor=[user.updated_at,cutoffs.allTs,cutoffs.writeTs].filter(Boolean).sort().at(-1);
     const createdAt=floor&&t<=floor?new Date(Date.parse(floor)+1).toISOString():t;
     const token=`conduct_v1_${user.classNumber}_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;

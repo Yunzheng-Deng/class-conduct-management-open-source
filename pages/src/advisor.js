@@ -18,7 +18,7 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
     if(!account)return null;
     const password=clean(data.password,'密码',100);
     const t=now();
-    if(account.locked_until&&account.locked_until>t)fail(429,'登录失败次数过多，请15分钟后再试');
+    if(account.locked_until&&account.locked_until>t)fail(429,'登录失败次数过多，请15分钟后再试或联系管理员重置');
     if(!await verifyPassword(password,account.password_hash)||account.status!=='enabled'){
       await stmt(db,`UPDATE advisor_accounts SET
         failed_attempts=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failed_attempts+1 END,

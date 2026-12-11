@@ -1,5 +1,9 @@
 const enc = new TextEncoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'');
+const safeCellText = value => {
+  const text = String(value ?? '');
+  return /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
+};
 export function download(blob, name) {
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -27,7 +31,7 @@ export function xlsx(sheets) {
     'xl/styles.xml':`<styleSheet xmlns="${ns}"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Microsoft YaHei"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Microsoft YaHei"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF142C48"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf fontId="0" fillId="0" borderId="0" xfId="0"><alignment vertical="top" wrapText="1"/></xf><xf fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"><alignment vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
   };
   sheets.forEach((s,i)=>{
-    files[`xl/worksheets/sheet${i+1}.xml`]=`<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.headers.map((_,j)=>`<col min="${j+1}" max="${j+1}" width="${s.widths?.[j]||20}" customWidth="1"/>`).join('')}</cols><sheetData>${[s.headers,...s.rows].map((row,ri)=>`<row r="${ri+1}"${ri===0?' ht="28" customHeight="1"':''}>${row.map((value,ci)=>typeof value==='number'&&Number.isFinite(value)?`<c r="${col(ci)}${ri+1}" s="2"><v>${value}</v></c>`:`<c r="${col(ci)}${ri+1}" t="inlineStr" s="${ri===0?1:0}"><is><t xml:space="preserve">${xml(value)}</t></is></c>`).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${col(s.headers.length-1)}${s.rows.length+1}"/><pageSetup orientation="landscape" paperSize="9"/></worksheet>`;
+    files[`xl/worksheets/sheet${i+1}.xml`]=`<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.headers.map((_,j)=>`<col min="${j+1}" max="${j+1}" width="${s.widths?.[j]||20}" customWidth="1"/>`).join('')}</cols><sheetData>${[s.headers,...s.rows].map((row,ri)=>`<row r="${ri+1}"${ri===0?' ht="28" customHeight="1"':''}>${row.map((value,ci)=>typeof value==='number'&&Number.isFinite(value)?`<c r="${col(ci)}${ri+1}" s="2"><v>${value}</v></c>`:`<c r="${col(ci)}${ri+1}" t="inlineStr" s="${ri===0?1:0}"><is><t xml:space="preserve">${xml(ri===0?value:safeCellText(value))}</t></is></c>`).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${col(s.headers.length-1)}${s.rows.length+1}"/><pageSetup orientation="landscape" paperSize="9"/></worksheet>`;
   });return zip(files);
 }
 let fontBytes;

@@ -25,21 +25,48 @@ export function createDeveloperFeedbackRoutes({stmt,first,fail,json,clean,body,n
       if(!categories.includes(data.category))fail(400,'请选择使用问题或功能建议');
       const title=data.title===undefined ? ' ' : clean(data.title,'反馈标题',80);
       const message=clean(data.message,'反馈内容',2000),submission=clean(data.submissionId,'提交标识',80),owner=[accountType(user),user.id,submission];
+      const classNumber=user.classNumber||'10001';
+      const created=now(),dayAgo=new Date(Date.parse(created)-86400000).toISOString();
       if(env.DEVELOPER_FEEDBACK_EMAIL_ONLY==='true'){
         const mailbox=env.DEVELOPER_FEEDBACK_QQ_MAILBOX?.trim();
         const authorization=env.DEVELOPER_FEEDBACK_QQ_SMTP_CODE?.trim();
         if(!mailbox||!authorization||!env.SEND_DEVELOPER_FEEDBACK)fail(503,'邮件服务尚未配置，请稍后再试');
+        const sentMarker='[已通过邮件发送]', pendingMarker='[邮件发送待确认]';
+        const existing=()=>first(db,'SELECT message FROM developer_feedback WHERE account_type=? AND account_id=? AND submission_id=?',owner);
+        const duplicate=row=>{
+          if(row.message!==sentMarker)fail(409,'该反馈已提交或正在等待发送确认');
+          return json({saved:true,delivery:'email',alreadySaved:true},201);
+        };
+        const old=await existing();if(old)return duplicate(old);
+        const fiveMinAgo=new Date(Date.parse(created)-300000).toISOString();
+        const placeholderId=uuid(),account=owner.slice(0,2);
+        const claimed=await stmt(db,`INSERT INTO developer_feedback (id,submission_id,account_type,account_id,author_name,author_number,class_number,category,title,message,created_at)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?
+          WHERE (SELECT COUNT(*) FROM developer_feedback WHERE account_type=? AND account_id=? AND created_at>=?)<5
+          AND NOT EXISTS (SELECT 1 FROM developer_feedback WHERE account_type=? AND account_id=? AND created_at>=?)
+          ON CONFLICT(account_type,account_id,submission_id) DO NOTHING`,
+          [placeholderId,submission,...account,user.name,user.student_no,classNumber,data.category,' ',pendingMarker,created,...account,dayAgo,...account,fiveMinAgo]).run();
+        if(!claimed.meta.changes){
+          const row=await existing();if(row)return duplicate(row);
+          fail(429,'提交过于频繁，请稍后再试（每5分钟1次，24小时最多5次）');
+        }
         const kind=data.category==='issue'?'使用问题':'功能建议';
-        const subject='开发者反馈 · '+user.classNumber+'班 · '+kind;
-        const content=['班级：'+user.classNumber,'类型：'+kind,'提交时间：'+now(),'','具体内容：',message].join('\n');
+        const subject='开发者反馈 · '+classNumber+'班 · '+kind;
+        const content=['班级：'+classNumber,'类型：'+kind,'提交时间：'+created,'','具体内容：',message].join('\n');
         try{await env.SEND_DEVELOPER_FEEDBACK({mailbox,authorization,subject,message:content});}
-        catch{fail(503,'邮件暂未确认发送，请稍后重试');}
+        catch{
+          if(placeholderId){try{await stmt(db,'DELETE FROM developer_feedback WHERE id=?',[placeholderId]).run();}catch{}}
+          fail(503,'邮件暂未确认发送，请稍后重试');
+        }
+        await stmt(db,'UPDATE developer_feedback SET message=? WHERE id=?',[sentMarker,placeholderId]).run();
         return json({saved:true,delivery:'email'},201);
       }
       const existing=()=>first(db,'SELECT * FROM developer_feedback WHERE account_type=? AND account_id=? AND submission_id=?',owner);
       const savedResponse=row=>{if(row.title!==title||row.message!==message||row.category!==data.category)fail(409,'本次反馈已提交，请重新发起反馈');return json({saved:true,id:row.id,alreadySaved:true},201);};
       const old=await existing();if(old)return savedResponse(old);
-      const id=uuid(),created=now(),classNumber=user.classNumber||'10001';
+      const daily=await first(db,'SELECT COUNT(*) AS n FROM developer_feedback WHERE account_type=? AND account_id=? AND created_at>=?',[...owner.slice(0,2),dayAgo]);
+      if(Number(daily?.n||0)>=10)fail(429,'今日开发者反馈次数已达上限，请明天再试');
+      const id=uuid();
       const result=await stmt(db,`INSERT INTO developer_feedback (id,submission_id,account_type,account_id,author_name,author_number,class_number,category,title,message,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_type,account_id,submission_id) DO NOTHING`,[id,submission,...owner.slice(0,2),user.name,user.student_no,classNumber,data.category,title,message,created]).run();
       if(!result.meta.changes)return savedResponse(await existing());
