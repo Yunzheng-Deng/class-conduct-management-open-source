@@ -1,91 +1,66 @@
-/* Apple-inspired Liquid Glass material layer: crystal refraction, specular rim, high-contrast neutral typography. */
+/* Pure Liquid Glass UI layer: crystal translucency, clean specular rim, high-contrast typography. Layout geometry stays untouched. */
 :root {
-  --color-primary: #166547;
-  --color-primary-hover: #105239;
-  --color-deep: #0f3d2c;
+  --color-primary: #1a6b4c;
+  --color-primary-hover: #13573d;
+  --color-deep: #103f2d;
   --color-primary-soft: #e3f2eb;
   --color-success: #0d7a49;
-  --color-background: #eaf3ef;
+  --color-background: #ebf3ef;
   --color-text: #0f172a;
   --color-text-secondary: #334155;
   --color-muted: #475569;
   --color-line: rgba(15, 23, 42, .10);
   --color-surface: #ffffff;
-  --radius-control: 16px;
-  --radius-card: 28px;
-  --glass-panel: linear-gradient(158deg, rgba(255,255,255,.80) 0%, rgba(255,255,255,.62) 58%, rgba(255,255,255,.74) 100%);
-  --glass-chrome: linear-gradient(150deg, rgba(255,255,255,.66) 0%, rgba(255,255,255,.38) 52%, rgba(255,255,255,.56) 100%);
-  --glass-input: rgba(255,255,255,.78);
-  --glass-stroke: rgba(255,255,255,.86);
+  --radius-control: 15px;
+  --radius-card: 26px;
+  --glass-panel: linear-gradient(160deg, rgba(255,255,255,.78) 0%, rgba(255,255,255,.58) 58%, rgba(255,255,255,.72) 100%);
+  --glass-chrome: linear-gradient(155deg, rgba(255,255,255,.68) 0%, rgba(255,255,255,.44) 55%, rgba(255,255,255,.60) 100%);
+  --glass-input: rgba(255,255,255,.80);
+  --glass-stroke: rgba(255,255,255,.88);
   --glass-blur: 22px;
   --glass-shadow:
-    inset 0 1.5px 1px rgba(255,255,255,.98),
-    inset 1px 0 1px rgba(255,255,255,.55),
-    inset 0 -1.5px 2px rgba(15,23,42,.06),
-    0 16px 40px rgba(12,42,32,.08),
-    0 2px 8px rgba(12,42,32,.04);
+    inset 0 1.5px 0.5px rgba(255,255,255,.98),
+    inset 1px 0 0.5px rgba(255,255,255,.55),
+    inset 0 -1px 1.5px rgba(15,42,32,.06),
+    0 14px 36px rgba(15,42,32,.075),
+    0 2px 6px rgba(15,42,32,.035);
   --shadow-card: var(--glass-shadow);
   --shadow-overlay:
-    inset 0 1.5px 1px rgba(255,255,255,.98),
-    inset 0 -1.5px 2px rgba(15,23,42,.07),
-    0 26px 68px rgba(12,42,32,.13),
-    0 4px 14px rgba(12,42,32,.05);
+    inset 0 1.5px 0.5px rgba(255,255,255,.98),
+    inset 0 -1px 2px rgba(15,42,32,.07),
+    0 24px 64px rgba(15,42,32,.12),
+    0 4px 12px rgba(15,42,32,.045);
 }
 body {
   color: var(--color-text);
   background:
-    radial-gradient(56% 48% at 8% 8%, rgba(16, 185, 129, .26), transparent 60%),
-    radial-gradient(52% 46% at 92% 16%, rgba(14, 165, 233, .22), transparent 58%),
-    radial-gradient(58% 52% at 72% 88%, rgba(52, 211, 153, .24), transparent 60%),
-    radial-gradient(46% 44% at 18% 84%, rgba(99, 102, 241, .12), transparent 58%),
-    linear-gradient(155deg, #e7f3ee 0%, #f3f8f6 50%, #e5f1f4 100%);
+    radial-gradient(54% 46% at 8% 10%, rgba(22, 163, 114, .22), transparent 58%),
+    radial-gradient(48% 44% at 92% 18%, rgba(20, 184, 166, .20), transparent 56%),
+    radial-gradient(56% 50% at 68% 88%, rgba(110, 214, 168, .22), transparent 60%),
+    linear-gradient(155deg, #e8f3ee 0%, #f3f8f6 52%, #e6f2ee 100%);
   background-attachment: fixed;
-  -webkit-tap-highlight-color: rgba(22, 101, 71, .12);
+  -webkit-tap-highlight-color: rgba(26, 107, 76, .10);
 }
 .shell,.shell .workspace,.login-page,.login-page .login-form-area { background: transparent; }
 
+/* 注意：绝不在此覆盖 position，保留 shell.css 的 sticky/fixed 原始排版 */
 .shell .card,.shell .metric,.shell .sidebar,.shell .topbar,.login-page .login-form-card,dialog {
-  position: relative;
   background: var(--glass-panel);
   border: 1px solid var(--glass-stroke);
   border-radius: var(--radius-card);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(1.04);
-  backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(1.04);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(1.03);
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(1.03);
 }
-/* 顶栏、侧边栏、弹窗、登录卡片：更高通透度 + 菲涅尔色散边 + 光标镜面扫光 */
 .shell .sidebar,.shell .topbar,.login-page .login-form-card,dialog {
   background: var(--glass-chrome);
-  -webkit-backdrop-filter: blur(18px) saturate(210%) brightness(1.06);
-  backdrop-filter: blur(18px) saturate(210%) brightness(1.06);
+  -webkit-backdrop-filter: blur(20px) saturate(200%) brightness(1.04);
+  backdrop-filter: blur(20px) saturate(200%) brightness(1.04);
 }
-.shell .topbar::before,.shell .sidebar::before,.login-page .login-form-card::before,dialog::before {
-  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.25px; pointer-events: none; z-index: 2;
-  background: conic-gradient(
-    from var(--angle, 135deg),
-    rgba(255,255,255,.98) 0deg,
-    rgba(165,243,252,.68) 55deg,
-    rgba(255,255,255,.20) 125deg,
-    rgba(167,243,208,.68) 205deg,
-    rgba(255,255,255,.16) 270deg,
-    rgba(254,240,138,.40) 320deg,
-    rgba(255,255,255,.98) 360deg
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
-}
-.shell .card::after,.shell .metric::after,.shell .topbar::after,.login-page .login-form-card::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: radial-gradient(260px circle at var(--mx, 18%) var(--my, 10%), rgba(255,255,255,.38), transparent 64%);
-}
-.shell .card,.shell .metric { overflow: hidden; }
-.shell .card > *,.shell .metric > *,.shell .topbar > * { position: relative; z-index: 1; }
-
 .shell .sidebar {
   width: calc(100% - 24px); height: calc(100dvh - 24px); min-height: 0;
   margin: 12px; top: 12px; padding: 24px 12px 20px;
-  color: var(--color-text); border-radius: 30px;
+  color: var(--color-text); border-radius: 28px;
 }
 .shell .sidebar .brand { margin: 0 4px 28px; gap: 10px; }
 .shell .system-brand-badge { width: 36px; height: 36px; flex-basis: 36px; }
@@ -94,27 +69,27 @@ body {
 .shell .nav { gap: 18px; }
 .shell .nav-group-title { color: #475569; letter-spacing: 1px; font-weight: 600; }
 .shell .nav button {
-  color: #334155; border-radius: 999px; border: 1px solid transparent;
+  color: #334155; border-radius: 18px; border: 1px solid transparent;
   padding: 0 12px; gap: 10px; font-weight: 500;
   transition: background-color 180ms ease,box-shadow 180ms ease,border-color 180ms ease,color 180ms ease,transform 180ms ease;
 }
 .shell .nav button svg { opacity: .82; }
 .shell .nav button.active {
-  background: linear-gradient(148deg,rgba(255,255,255,.94),rgba(255,255,255,.58));
+  background: linear-gradient(148deg,rgba(255,255,255,.94),rgba(255,255,255,.60));
   color: #0f172a; border-color: rgba(255,255,255,.98);
-  box-shadow: inset 0 1.5px 1px #fff, 0 6px 18px rgba(15,42,32,.09); font-weight: 600;
+  box-shadow: inset 0 1.5px 1px #fff, 0 6px 16px rgba(15,42,32,.08); font-weight: 600;
 }
 .shell .nav button.active svg { opacity: 1; color: var(--color-primary); }
 .shell .side-note { color: #475569; border-color: rgba(15,23,42,.10); }
 .shell .topbar {
   top: 12px; margin: 12px 24px 0; min-height: 84px; padding: 16px 24px;
-  border-radius: 26px;
+  border-radius: 24px;
 }
 .shell .topbar #semester-picker,.shell .topbar #class-picker { background-color: transparent; color: #0f172a; }
-.shell #semester-status { background: rgba(22, 101, 71, .12); color: #14533a; border: 1px solid rgba(255,255,255,.78); border-radius: 999px; font-weight: 600; }
-.shell .identity { border-radius: 999px; color: #0f172a; }
+.shell #semester-status { background: rgba(26, 107, 76, .12); color: #14533a; border: 1px solid rgba(255,255,255,.78); border-radius: 8px; font-weight: 600; }
+.shell .identity { border-radius: 18px; color: #0f172a; }
 .shell .identity:hover,.shell .identity[aria-current="page"] { background: rgba(255,255,255,.68); color: #0f172a; }
-.shell .user-avatar { background: linear-gradient(145deg, #1e6b4c, #124833); border: 1px solid rgba(255,255,255,.88); color: #ffffff; font-weight: 700; }
+.shell .user-avatar { background: linear-gradient(145deg, #1d6f4e, #134a34); border: 1px solid rgba(255,255,255,.88); color: #ffffff; font-weight: 700; }
 .shell .content { padding-top: 30px; }
 .shell .card,.shell .metric { border-radius: 26px; }
 .shell .metric span { color: #475569; font-weight: 500; }
@@ -129,72 +104,70 @@ body {
 .shell .positive { color: #0d7a49 !important; }
 .shell .negative { color: #be2c3e !important; }
 .shell .student-check,.shell .record-card,.shell .cadre-person,.shell .reason-card {
-  background: rgba(255,255,255,.72); border-color: rgba(255,255,255,.92); border-radius: 18px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 4px 12px rgba(15,23,42,.035);
-  color: #0f172a;
+  background: rgba(255,255,255,.72); border-color: rgba(255,255,255,.92); border-radius: 17px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.94); color: #0f172a;
 }
-.shell .student-check:has(input:checked) { background: rgba(212,238,224,.82); border-color: rgba(22,101,71,.38); }
-.shell .points-preview { background: rgba(227,242,234,.76); border-color: rgba(22,101,71,.28); border-radius: 18px; color: #0f172a; }
+.shell .student-check:has(input:checked) { background: rgba(212,238,224,.82); border-color: rgba(26,107,76,.36); }
+.shell .points-preview { background: rgba(227,242,234,.76); border-color: rgba(26,107,76,.28); border-radius: 18px; color: #0f172a; }
 .shell .notice:not(.warn):not(.error),.login-page .auth-content .notice:not(.warn):not(.error) { background: rgba(226,242,233,.88); color: #14533a; }
 .shell .notice.warn { background: rgba(254,243,215,.94); color: #784f14; }
 .shell .notice.error,.login-page .login-error { background: rgba(254,236,238,.95); color: #a12332; }
-.shell .badge { background: rgba(226,242,233,.90); color: #14533a; border-radius: 999px; font-weight: 600; }
+.shell .badge { background: rgba(226,242,233,.90); color: #14533a; border-radius: 9px; font-weight: 600; }
 .shell .role-admin { background: rgba(248,236,204,.94); color: #694b16; }
 .shell .role-cadre { background: rgba(224,236,248,.94); color: #1e4b6e; }
 .shell .role-student { background: rgba(224,240,231,.94); color: #14533a; }
 :is(.shell,.login-page,dialog) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {
-  border-radius: 16px; background-color: var(--glass-input); border-color: rgba(15,23,42,.13);
+  border-radius: 15px; background-color: var(--glass-input); border-color: rgba(15,23,42,.13);
   color: #0f172a; box-shadow: inset 0 1px 2px rgba(15,23,42,.04), 0 1px 0 rgba(255,255,255,.90);
 }
 :is(.shell,.login-page,dialog) :is(input,textarea)::placeholder { color: #64748b; opacity: 1; }
 :is(.shell,.login-page,dialog) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):focus {
   background-color: rgba(255,255,255,.96); border-color: var(--color-primary);
-  outline: 3px solid rgba(22, 101, 71, .16); outline-offset: 1px; box-shadow: inset 0 1px 0 #fff;
+  outline: 2px solid rgba(26, 107, 76, .18); outline-offset: 2px; box-shadow: inset 0 1px 0 #fff;
 }
 :is(.shell,.login-page,dialog) button {
-  border-radius: 999px; border-color: rgba(255,255,255,.92);
-  background: linear-gradient(155deg, rgba(255,255,255,.86), rgba(255,255,255,.52));
+  border-radius: 16px; border-color: rgba(255,255,255,.92);
+  background: linear-gradient(155deg, rgba(255,255,255,.84), rgba(255,255,255,.52));
   color: #0f172a;
-  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.98), 0 4px 12px rgba(15,23,42,.06);
-  transition: transform 180ms cubic-bezier(.22,1.25,.36,1), background-color 160ms ease, box-shadow 180ms ease;
+  box-shadow: inset 0 1.5px 0.5px rgba(255,255,255,.98), 0 3px 10px rgba(15,23,42,.05);
 }
 .shell button.primary,.login-page button.primary,.login-page .login-submit,dialog button.primary {
   background: linear-gradient(160deg, rgba(32, 132, 92, .94) 0%, #165e42 100%);
   border: 1px solid rgba(255,255,255,.38); color: #ffffff;
-  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.46), inset 0 -2px 3px rgba(8,42,28,.24), 0 8px 20px rgba(20,90,62,.22);
+  box-shadow: inset 0 1.5px 0.5px rgba(255,255,255,.46), 0 6px 16px rgba(20,90,62,.20);
 }
 :is(.shell,.login-page,dialog) button.danger { background: rgba(255,244,245,.88); color: #a12332; border-color: rgba(190,44,62,.22); }
 :is(.shell,.login-page,dialog) button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 :is(.shell,.login-page,dialog) button:disabled { opacity: .62; cursor: not-allowed; }
 .shell .nav button { background: transparent; box-shadow: none; }
-.shell .nav button.active { background: linear-gradient(148deg,rgba(255,255,255,.94),rgba(255,255,255,.58)); box-shadow: inset 0 1.5px 1px #fff,0 6px 18px rgba(15,42,32,.09); }
-.shell .identity,.shell #nav-toggle { background: rgba(255,255,255,.44); border-color: rgba(255,255,255,.72); box-shadow: inset 0 1px 0 #fff; }
-.shell .nav-backdrop { background: rgba(15,23,42,.22); border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.shell .nav button.active { background: linear-gradient(148deg,rgba(255,255,255,.94),rgba(255,255,255,.60)); box-shadow: inset 0 1.5px 1px #fff,0 6px 16px rgba(15,42,32,.08); }
+.shell .identity,.shell #nav-toggle { background: rgba(255,255,255,.42); border-color: rgba(255,255,255,.72); box-shadow: inset 0 1px 0 #fff; }
+.shell .nav-backdrop { background: rgba(15,23,42,.20); border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 .login-page .login-band-top {
-  height: clamp(150px,20svh,210px);
-  background: radial-gradient(ellipse at 23% 0%,rgba(16,185,129,.32),transparent 66%),radial-gradient(ellipse at 83% 8%,rgba(14,165,233,.28),transparent 65%);
+  height: clamp(180px,24svh,240px);
+  background: radial-gradient(ellipse at 23% 0%,rgba(22,163,114,.30),transparent 66%),radial-gradient(ellipse at 83% 8%,rgba(20,184,166,.28),transparent 65%);
 }
 .login-page .login-band-top::before,.login-page .login-band-top::after { opacity: .45; border-color: rgba(255,255,255,.75); }
-.login-page .login-form-area { padding-bottom: 32px; }
-.login-page .login-form-card { margin-top: -58px; border-radius: 34px; box-shadow: var(--shadow-overlay); }
+.login-page .login-form-area { padding-bottom: 48px; }
+.login-page .login-form-card { margin-top: -58px; border-radius: 32px; box-shadow: var(--shadow-overlay); }
 .login-page .login-form-card h1 { color: #0f172a; }
 .login-page .login-field label { color: #1e293b; }
 .login-page .login-field input { height: 48px; }
 .login-page .login-toggle-password { border: 0; box-shadow: none; background: transparent; border-radius: 14px; color: #334155; }
-.login-page .login-submit { height: 48px; border-radius: 999px; }
+.login-page .login-submit { height: 48px; border-radius: 17px; }
 .login-page .login-reset-note,.login-page .login-remember,.login-page .login-internal-note { color: #475569; }
 .login-page .login-band-bottom { background: rgba(255,255,255,.52); border-top: 1px solid rgba(255,255,255,.78); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .login-page .login-footer-text { color: #475569; }
 .login-page .login-footer-text strong { color: #0f172a; }
 .login-page .login-band-bottom::after { opacity: .35; }
 .login-page.auth-page .auth-content input { min-height: 48px; }
-dialog { background: rgba(250,253,252,.86); border-radius: 32px; box-shadow: var(--shadow-overlay); color: #0f172a; }
-dialog::backdrop { background: rgba(15,23,42,.26); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+dialog { background: rgba(250,253,252,.88); border-radius: 30px; box-shadow: var(--shadow-overlay); color: #0f172a; }
+dialog::backdrop { background: rgba(15,23,42,.24); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
 dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1px 0 #fff; border-radius: 50%; color: #0f172a; }
-#toast { background: rgba(15, 23, 42, .88); border: 1px solid rgba(255,255,255,.22); color: #fff; border-radius: 999px; box-shadow: inset 0 1px 0 rgba(255,255,255,.22),0 10px 28px rgba(15,23,42,.22); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-.feedback-reply { background: rgba(226,242,233,.78); border-left-color: #166547; border-radius: 0 16px 16px 0; color: #0f172a; }
-.notice-publication { background: var(--glass-panel); border-color: var(--glass-stroke); border-radius: 26px; box-shadow: var(--glass-shadow); }
-.shell .notice-publication .notice-tile { background: transparent; box-shadow: none; border-radius: 0; }
+#toast { background: rgba(15, 23, 42, .88); border: 1px solid rgba(255,255,255,.22); color: #fff; border-radius: 22px; box-shadow: inset 0 1px 0 rgba(255,255,255,.22),0 8px 28px rgba(15,23,42,.18); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.feedback-reply { background: rgba(226,242,233,.78); border-left-color: #1a6b4c; border-radius: 0 16px 16px 0; color: #0f172a; }
+.notice-publication { background: var(--glass-panel); border-color: var(--glass-stroke); border-radius: 24px; box-shadow: var(--glass-shadow); }
+.shell .notice-publication .notice-tile { background: transparent; box-shadow: none; }
 .notice-publication .notice-tile-caption { background: rgba(255,255,255,.68); color: #0f172a; }
 .shell .notice-sheet { background: #fff; }
 .shell .notice-sheet :is(th,td) { background: #fff; border-color: #cbd5e1; color: #0f172a; }
@@ -202,15 +175,15 @@ dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1p
 .shell.student-shell { --student-nav-height: 88px; }
 .shell.student-shell .sidebar {
   top: 12px; width: calc(100% - 32px); max-width: 600px; height: 64px;
-  margin: 12px auto; padding: 8px; border-radius: 999px;
+  margin: 12px auto; padding: 8px; border-radius: 24px;
 }
 .shell.student-shell .nav { width: 100%; gap: 0; }
 .shell.student-shell .nav-group { width: 100%; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
-.shell.student-shell .nav button { justify-content: center; gap: 7px; padding: 0 8px; min-width: 0; font-size: 13px; border-radius: 999px; }
+.shell.student-shell .nav button { justify-content: center; gap: 7px; padding: 0 8px; min-width: 0; font-size: 13px; border-radius: 18px; }
 .shell.student-shell .topbar { top: var(--student-nav-height); }
 @media (hover:hover) and (pointer:fine) {
-  :is(.shell,.login-page,dialog) button:not(:disabled):hover { background: linear-gradient(155deg, rgba(255,255,255,.96), rgba(255,255,255,.72)); border-color: #ffffff; transform: translateY(-1px); }
-  .shell .nav button:not(.active):hover { background: rgba(255,255,255,.42); color: #0f172a; transform: none; }
+  :is(.shell,.login-page,dialog) button:not(:disabled):hover { background: linear-gradient(155deg, rgba(255,255,255,.96), rgba(255,255,255,.72)); border-color: #ffffff; }
+  .shell .nav button:not(.active):hover { background: rgba(255,255,255,.42); color: #0f172a; }
   .shell button.primary:not(:disabled):hover,.login-page button.primary:not(:disabled):hover,.login-page .login-submit:not(:disabled):hover,dialog button.primary:not(:disabled):hover { background: linear-gradient(160deg, rgba(36, 144, 100, .96), #14533a); color: #fff; }
   :is(.shell,.login-page,dialog) button.danger:not(:disabled):hover { background: #fce8ea; color: #8c1b28; }
 }
@@ -222,25 +195,11 @@ dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1p
   .shell .topbar { margin-left: 16px; margin-right: 16px; padding: 16px; }
 }
 @media (max-width:767.98px) {
-  :root { --glass-blur: 16px; }
+  :root { --glass-blur: 18px; }
   body { background-attachment: scroll; }
-  .shell .sidebar {
-    width: min(280px,calc(100vw - 32px)); margin: 12px; top: 0; height: calc(100dvh - 24px);
-    padding: 18px 12px 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
-    transform: translateX(calc(-100% - 48px)); opacity: 0; visibility: hidden; pointer-events: none;
-    transition: transform .2s ease, opacity .18s ease, visibility 0s linear .2s;
-  }
-  .shell.nav-open .sidebar {
-    transform: translateX(0); opacity: 1; visibility: visible; pointer-events: auto;
-    transition: transform .2s ease, opacity .18s ease, visibility 0s linear 0s;
-  }
-  .shell .sidebar .brand { margin-bottom: 14px; }
-  .shell .nav { gap: 10px; }
-  .shell .nav-group { gap: 3px; }
-  .shell .nav-group-title { margin-bottom: 4px; }
-  .shell .nav button { height: 42px; min-height: 42px; }
-  .shell .side-note { margin-top: 14px; padding-top: 12px; }
-  .shell .topbar { top: 8px; margin: 8px 12px 0; min-height: 68px; padding: 10px 12px; gap: 6px; border-radius: 22px; }
+  .shell .sidebar { width: min(280px,calc(100vw - 32px)); margin: 12px; top: 0; height: calc(100dvh - 24px); transform: translateX(calc(-100% - 48px)); }
+  .shell.nav-open .sidebar { transform: translateX(0); }
+  .shell .topbar { top: 8px; margin: 8px 12px 0; min-height: 74px; padding: 12px; border-radius: 22px; }
   .shell .content { padding: 24px 16px 40px; }
   .shell .card,.shell .metric { border-radius: 22px; }
   .shell .sidebar .brand strong { font-size: 20px; }
@@ -249,8 +208,8 @@ dialog .dialog-close { background: rgba(255,255,255,.68); box-shadow: inset 0 1p
   .login-page .login-form-card { margin-top: -38px; padding: 30px 24px 36px; border-radius: 28px; }
   .login-page .login-form-card h1 { font-size: 28px; }
   .shell.student-shell { --student-nav-height: 76px; }
-  .shell.student-shell .sidebar { top: 8px; width: calc(100% - 24px); height: 60px; margin: 8px 12px; padding: 6px; transform: none; opacity: 1; visibility: visible; pointer-events: auto; }
-  .shell.student-shell .nav button { gap: 6px; font-size: 12px; padding: 0 6px; border-radius: 999px; }
+  .shell.student-shell .sidebar { top: 8px; width: calc(100% - 24px); height: 60px; margin: 8px 12px; padding: 6px; transform: none; }
+  .shell.student-shell .nav button { gap: 6px; font-size: 12px; padding: 0 6px; border-radius: 17px; }
   .shell.student-shell .nav button svg { width: 17px; height: 17px; }
   .shell.student-shell .topbar { top: var(--student-nav-height); }
   dialog { padding: 28px 20px; border-radius: 26px; }
