@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS feedback (
  updated_at TEXT NOT NULL,
  replied_by TEXT,
  replied_name TEXT,
+ topic TEXT CHECK(topic IN ('attendance','conduct')),
  UNIQUE(account_type,account_id,submission_id)
 );
 CREATE INDEX IF NOT EXISTS feedback_owner ON feedback(account_type,account_id,created_at DESC);
