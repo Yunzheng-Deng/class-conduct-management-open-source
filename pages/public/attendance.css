@@ -129,4 +129,4 @@
  .shell .notice-grid:has(.notice-publication:nth-child(2)) { grid-template-columns: repeat(2,minmax(0,460px)); justify-content: center; }
 }
 
-.notice-publication .notice-tile img { width: 100%; height: 240px; aspect-ratio: auto; object-fit: cover; object-position: left top; background: #ffffff; }
+.notice-publication .notice-tile img { width: 100%; height: 220px; aspect-ratio: auto; object-fit: cover; object-position: center top; background: #ffffff; border-bottom: 1px solid var(--line); }
