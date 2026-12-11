@@ -246,3 +246,133 @@ dialog .dialog-close { background: rgba(246,250,248,.76); box-shadow: inset 0 1p
 
 .shell .student-check small { color: #4b5f57; }
 @media (max-width:359.98px) { .shell.student-shell .nav button { font-size: 11px; gap: 4px; padding: 0 5px; } }
+
+/* 启动加载界面与页内读取态 */
+.startup-screen {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.startup-card {
+  width: min(360px, 100%);
+  padding: 36px 28px 32px;
+  border-radius: 30px;
+  background: var(--glass-panel);
+  border: 1px solid var(--glass-stroke);
+  box-shadow: var(--shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.startup-badge-wrap {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+}
+.startup-badge-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(26, 107, 76, .20);
+  background: radial-gradient(circle, rgba(26, 107, 76, .08), transparent 70%);
+  animation: startup-pulse 2.2s ease-in-out infinite;
+}
+.startup-badge {
+  position: relative;
+  z-index: 1;
+  width: 76px;
+  height: 76px;
+  object-fit: contain;
+  display: block;
+}
+.startup-mark {
+  position: relative;
+  z-index: 1;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 3px solid rgba(26, 107, 76, .18);
+  border-top-color: var(--color-primary);
+  animation: startup-spin .9s linear infinite;
+}
+.startup-title {
+  font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #13221d;
+  line-height: 1.4;
+}
+.startup-bar {
+  width: 156px;
+  height: 5px;
+  margin: 20px 0 14px;
+  border-radius: 999px;
+  background: rgba(26, 107, 76, .13);
+  overflow: hidden;
+  position: relative;
+}
+.startup-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 44%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(26,107,76,.35), #1a6b4c, rgba(34,148,104,.55));
+  animation: startup-slide 1.35s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+.startup-status {
+  margin: 0;
+  font-size: 13px;
+  color: #4b5f57;
+  line-height: 1.7;
+}
+.startup-status button {
+  margin-top: 10px;
+  display: inline-block;
+  padding: 8px 18px;
+  min-height: 38px;
+  border-radius: 14px;
+  border: 1px solid rgba(255,255,255,.78);
+  background: linear-gradient(160deg, #217b57 0%, #15593e 100%);
+  color: #f6fbf8;
+  font-size: 13px;
+  font-weight: 600;
+}
+.shell .loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 64px 20px;
+  color: #4b5f57;
+  font-size: 14px;
+}
+.shell .loading::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(26, 107, 76, .18);
+  border-top-color: var(--color-primary);
+  animation: startup-spin .85s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes startup-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(250%); }
+}
+@keyframes startup-pulse {
+  0%, 100% { transform: scale(1); opacity: .7; }
+  50% { transform: scale(1.07); opacity: 1; }
+}
+@keyframes startup-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .startup-badge-wrap::before, .startup-bar > span, .startup-mark, .shell .loading::before { animation: none; }
+}
