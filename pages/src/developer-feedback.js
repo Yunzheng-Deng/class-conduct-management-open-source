@@ -25,6 +25,17 @@ export function createDeveloperFeedbackRoutes({stmt,first,fail,json,clean,body,n
       if(!categories.includes(data.category))fail(400,'请选择使用问题或功能建议');
       const title=data.title===undefined ? ' ' : clean(data.title,'反馈标题',80);
       const message=clean(data.message,'反馈内容',2000),submission=clean(data.submissionId,'提交标识',80),owner=[accountType(user),user.id,submission];
+      if(env.DEVELOPER_FEEDBACK_EMAIL_ONLY==='true'){
+        const mailbox=env.DEVELOPER_FEEDBACK_QQ_MAILBOX?.trim();
+        const authorization=env.DEVELOPER_FEEDBACK_QQ_SMTP_CODE?.trim();
+        if(!mailbox||!authorization||!env.SEND_DEVELOPER_FEEDBACK)fail(503,'邮件服务尚未配置，请稍后再试');
+        const kind=data.category==='issue'?'使用问题':'功能建议';
+        const subject='开发者反馈 · '+user.classNumber+'班 · '+kind;
+        const content=['班级：'+user.classNumber,'类型：'+kind,'提交时间：'+now(),'','具体内容：',message].join('\n');
+        try{await env.SEND_DEVELOPER_FEEDBACK({mailbox,authorization,subject,message:content});}
+        catch{fail(503,'邮件暂未确认发送，请稍后重试');}
+        return json({saved:true,delivery:'email'},201);
+      }
       const existing=()=>first(db,'SELECT * FROM developer_feedback WHERE account_type=? AND account_id=? AND submission_id=?',owner);
       const savedResponse=row=>{if(row.title!==title||row.message!==message||row.category!==data.category)fail(409,'本次反馈已提交，请重新发起反馈');return json({saved:true,id:row.id,alreadySaved:true},201);};
       const old=await existing();if(old)return savedResponse(old);
