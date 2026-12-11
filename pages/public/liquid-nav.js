@@ -107,13 +107,14 @@ export function mountLiquidNav(nav,previous){
     target=button;animation?.cancel();blobAnim?.cancel();dropAnim?.cancel();
     nav.classList.remove('liquid-dragging');resetPreview();
     if(!button){lens.hidden=true;gooLayer.hidden=true;return;}
-    lens.hidden=false;gooLayer.hidden=false;
+    lens.hidden=false;
     const rect=box(button);place(rect);
     const dropSize=Math.min(rect.height*0.86,38);
     placeDrop(rect.x+(rect.width-dropSize)/2,rect.y+(rect.height-dropSize)/2,dropSize,dropSize,false);
-    if(!from||reduced.matches)return;
+    if(!from||reduced.matches){gooLayer.hidden=true;return;}
     const base=nav.getBoundingClientRect(),dx=from.left-base.left+nav.scrollLeft-rect.x,dy=from.top-base.top+nav.scrollTop-rect.y,sx=from.width/rect.width,sy=from.height/rect.height;
-    if(Math.abs(dx)+Math.abs(dy)+Math.abs(sx-1)+Math.abs(sy-1)<.5)return;
+    if(Math.abs(dx)+Math.abs(dy)+Math.abs(sx-1)+Math.abs(sy-1)<.5){gooLayer.hidden=true;return;}
+    gooLayer.hidden=false;
     const transform=(x,y,w,h)=>`translate3d(${rect.x+x}px,${rect.y+y}px,0) scale(${w},${h})`;
     const stretchX=Math.abs(dx)>Math.abs(dy)?1.10:0.95,stretchY=Math.abs(dy)>=Math.abs(dx)?1.10:0.95;
     const keyframes=[
@@ -122,10 +123,9 @@ export function mountLiquidNav(nav,previous){
       {transform:transform(-dx*.04,-dy*.04,1.03,1.03),offset:.76},
       {transform:transform(0,0,1,1),offset:1}
     ];
-    const timing={duration:480,easing:'cubic-bezier(.22,.88,.24,1)'};
+    const timing={duration:460,easing:'cubic-bezier(.22,.88,.24,1)'};
     animation=lens.animate(keyframes,timing);
     blobAnim=blobMain.animate(keyframes,timing);
-    // 尾迹水滴滞后追赶并融入主胶囊（Metaball 液态拉丝融合）
     const startDropX=rect.x+dx+(from.width-dropSize)/2,startDropY=rect.y+dy+(from.height-dropSize)/2;
     const endDropX=rect.x+(rect.width-dropSize)/2,endDropY=rect.y+(rect.height-dropSize)/2;
     dropAnim=blobDrop.animate([
@@ -133,7 +133,9 @@ export function mountLiquidNav(nav,previous){
       {transform:`translate3d(${startDropX+(endDropX-startDropX)*0.22}px,${startDropY+(endDropY-startDropY)*0.22}px,0) scale(1.06)`,opacity:1,offset:0.34},
       {transform:`translate3d(${endDropX}px,${endDropY}px,0) scale(0.85)`,opacity:0.92,offset:0.82},
       {transform:`translate3d(${endDropX}px,${endDropY}px,0) scale(0.5)`,opacity:0,offset:1}
-    ],{duration:520,easing:'cubic-bezier(.25,.75,.2,1)'});
+    ],{duration:500,easing:'cubic-bezier(.25,.75,.2,1)'});
+    dropAnim.onfinish=()=>{if(!drag)gooLayer.hidden=true;};
+    dropAnim.oncancel=()=>{if(!drag)gooLayer.hidden=true;};
   }
   function snapshot(){if(!nav.isConnected||lens.hidden||!target)return null;return {rect:lens.getBoundingClientRect().toJSON(),signature,selected:buttons.find(b=>b.classList.contains('active'))?.dataset.nav,time:performance.now(),horizontal:nav.closest('.shell').classList.contains('student-shell')};}
   const horizontal=()=>nav.closest('.shell').classList.contains('student-shell');

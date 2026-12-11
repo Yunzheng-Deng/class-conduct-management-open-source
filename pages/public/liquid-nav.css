@@ -1,4 +1,4 @@
-/* True Liquid Glass travelling lens with SVG refraction & Metaball droplet fusion. */
+/* Pure crystal Liquid Glass travelling lens with clean droplet fusion during motion only. */
 .shell .nav.liquid-nav-ready { position: relative; isolation: isolate; }
 .shell .nav.liquid-nav-ready button[data-nav] { z-index: 2; border-radius: 999px; }
 .shell .nav.liquid-nav-ready button[data-nav].active,
@@ -6,7 +6,7 @@
 .shell .nav.liquid-nav-ready button[data-nav].active::before,
 .shell .nav.liquid-nav-ready button[data-nav].active::after { display: none; }
 
-/* Metaball 液态拉丝融合层 */
+/* 仅在切页动画与拖拽期间显示的 Metaball 水滴融合层，静止时自动隐藏杜绝双高亮 */
 .shell .nav .nav-liquid-goo {
   position: absolute; inset: 0; z-index: 0; pointer-events: none;
   filter: url(#lg-gooey);
@@ -14,54 +14,39 @@
 .shell .nav .nav-liquid-blob,
 .shell .nav .nav-liquid-drop {
   position: absolute; left: 0; top: 0; border-radius: 999px; transform-origin: 0 0;
-  background: rgba(255, 255, 255, 0.76);
+  background: rgba(255, 255, 255, 0.78);
   will-change: transform, opacity;
 }
 .shell .nav .nav-liquid-drop { opacity: 0; }
 
-/* 真实凸透镜折射 + 菲涅尔彩虹色散镜面层 */
+/* 纯净水晶液态胶囊（无发黄暖色，仅纯净白光与淡冰青折射边） */
 .shell .nav .nav-liquid-lens {
   position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; margin: 0; border-radius: 999px; transform-origin: 0 0;
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  background: linear-gradient(148deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.44) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  background: linear-gradient(150deg, rgba(255,255,255,0.72) 0%, rgba(255,255,255,0.28) 52%, rgba(255,255,255,0.56) 100%);
   box-shadow:
     inset 0 2px 1.5px rgba(255,255,255,0.98),
     inset 1px 0 1px rgba(255,255,255,0.65),
-    inset 0 -1.5px 2px rgba(15, 23, 42, 0.08),
-    0 8px 22px rgba(15, 42, 32, 0.11),
-    0 2px 5px rgba(15, 42, 32, 0.05);
-  backdrop-filter: url(#lg-refract) blur(6px) saturate(210%) brightness(1.06);
-  -webkit-backdrop-filter: blur(12px) saturate(200%) brightness(1.05);
+    inset 0 -1.5px 2px rgba(15, 42, 32, 0.08),
+    0 7px 18px rgba(15, 42, 32, 0.10),
+    0 1.5px 4px rgba(15, 42, 32, 0.05);
+  backdrop-filter: url(#lg-refract) blur(6px) saturate(200%) brightness(1.04);
+  -webkit-backdrop-filter: blur(12px) saturate(190%) brightness(1.04);
   will-change: transform;
 }
 .shell .nav .nav-liquid-lens::before {
-  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.25px; pointer-events: none;
-  background: conic-gradient(
-    from 135deg,
-    rgba(255,255,255,0.98) 0deg,
-    rgba(165,243,252,0.72) 55deg,
-    rgba(255,255,255,0.22) 125deg,
-    rgba(167,243,208,0.72) 205deg,
-    rgba(255,255,255,0.18) 270deg,
-    rgba(254,240,138,0.42) 320deg,
-    rgba(255,255,255,0.98) 360deg
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
-}
-.shell .nav .nav-liquid-lens::after {
   content: ""; position: absolute; inset: 2px; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(180deg, rgba(255,255,255,0.72), transparent 34%, transparent 74%, rgba(167,243,208,0.34));
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  background: linear-gradient(180deg, rgba(255,255,255,0.68), transparent 32%, transparent 74%, rgba(210,242,230,0.30));
 }
 
 .shell .nav.liquid-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 .shell .nav.liquid-dragging .nav-liquid-lens {
   box-shadow:
     inset 0 2px 2.5px #fff,
-    inset 0 -2px 2.5px rgba(15,23,42,0.10),
-    0 14px 30px rgba(15, 42, 32, 0.16);
-  background: linear-gradient(148deg, rgba(255,255,255,0.74), rgba(255,255,255,0.26) 50%, rgba(255,255,255,0.56));
+    inset 0 -2px 2.5px rgba(15,42,32,0.10),
+    0 12px 26px rgba(15, 42, 32, 0.14);
+  background: linear-gradient(150deg, rgba(255,255,255,0.82), rgba(255,255,255,0.34) 52%, rgba(255,255,255,0.64));
 }
 .shell .nav.liquid-dragging button[data-nav] { background: transparent; cursor: grabbing; }
 .shell .nav.liquid-dragging button[data-nav].liquid-preview { color: #0f172a; font-weight: 600; }
