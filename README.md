@@ -30,7 +30,7 @@ Pages 的 [Agent JSON API 和 Node.js 命令行](pages/AGENT_API.md)按班级签
 
 ## 意见反馈
 
-所有登录用户可提交考勤操行分反馈并查看本人记录，班长可查看和处理本班反馈。开发者反馈提供“使用问题”和“功能建议”两类，提交入口供登录用户使用，跨班收件箱仅 wrangler.example.toml 中指定的开发者账号可查看。已有 Pages 项目需先完整备份，再在两个班库分别执行 `developer-feedback-schema.sql`；新部署的 `schema.sql` 已包含所需表。
+所有登录用户可提交考勤操行分反馈并查看本人记录，班长可查看和处理本班反馈。开发者反馈提供“使用问题”和“功能建议”两类，提交入口供登录用户使用，跨班收件箱仅 wrangler.example.toml 中指定的开发者账号可查看。已有 Pages 项目需先完整备份，再在两个班库分别执行 `developer-feedback-schema.sql`；新部署的 `schema.sql` 已包含所需表。已有反馈表的部署须在两班库分别执行一次 `feedback-topics-upgrade.sql`，为考勤和操行分问题增加分类；新建库可跳过。
 
 ## 操行分公示
 

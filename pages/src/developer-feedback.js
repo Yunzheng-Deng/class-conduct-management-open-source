@@ -19,7 +19,8 @@ export function createDeveloperFeedbackRoutes({stmt,first,fail,json,clean,body,n
     if(url.pathname==='/api/developer-feedback'&&request.method==='POST'){
       const data=await body(request);fields(data,['submissionId','category','title','message']);
       if(!categories.includes(data.category))fail(400,'请选择使用问题或功能建议');
-      const title=clean(data.title,'反馈标题',80),message=clean(data.message,'反馈内容',2000),submission=clean(data.submissionId,'提交标识',80),owner=[accountType(user),user.id,submission];
+      const title=data.title===undefined ? ' ' : clean(data.title,'反馈标题',80);
+      const message=clean(data.message,'反馈内容',2000),submission=clean(data.submissionId,'提交标识',80),owner=[accountType(user),user.id,submission];
       const existing=()=>first(db,'SELECT * FROM developer_feedback WHERE account_type=? AND account_id=? AND submission_id=?',owner);
       const savedResponse=row=>{if(row.title!==title||row.message!==message||row.category!==data.category)fail(409,'本次反馈已提交，请重新发起反馈');return json({saved:true,id:row.id,alreadySaved:true},201);};
       const old=await existing();if(old)return savedResponse(old);

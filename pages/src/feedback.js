@@ -1,5 +1,6 @@
 export function createFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid}){
   const categories=['issue','suggestion','other'],statuses=['open','processing','resolved'];
+  const topics=['attendance','conduct'];
   const accountType=user=>user.role==='advisor'?'advisor':'class';
   const fields=(value,keys)=>{
     if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!keys.includes(key)))fail(400,'反馈内容格式无效');
@@ -22,20 +23,23 @@ export function createFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid})
     }
     if(url.pathname==='/api/feedback'&&request.method==='POST'){
       const data=await body(request);fields(data,['submissionId','category','title','message']);
-      if(!categories.includes(data.category))fail(400,'请选择反馈类型');
-      const title=clean(data.title,'反馈标题',80),message=clean(data.message,'反馈内容',2000),submission=clean(data.submissionId,'提交标识',80);
+      const topic=topics.includes(data.category) ? data.category : null;
+      const category=topic ? 'issue' : data.category;
+      if(!categories.includes(category))fail(400,'请选择反馈类型');
+      const title=data.title===undefined ? ' ' : clean(data.title,'反馈标题',80);
+      const message=clean(data.message,'反馈内容',2000),submission=clean(data.submissionId,'提交标识',80);
       const owner=[accountType(user),user.id,submission];
       const existing=()=>first(db,'SELECT * FROM feedback WHERE account_type=? AND account_id=? AND submission_id=?',owner);
       const savedResponse=row=>{
-        if(row.title!==title||row.message!==message||row.category!==data.category)fail(409,'本次反馈已提交，请重新发起反馈');
+        if(row.title!==title||row.message!==message||row.category!==category||(row.topic??null)!==topic)fail(409,'本次反馈已提交，请重新发起反馈');
         return json({saved:true,id:row.id,alreadySaved:true},201);
       };
       const old=await existing();if(old)return savedResponse(old);
       const id=uuid(),t=now();
       const results=await db.batch([
-        stmt(db,`INSERT INTO feedback (id,submission_id,account_type,account_id,author_name,author_number,category,title,message,created_at,updated_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_type,account_id,submission_id) DO NOTHING`,
-          [id,submission,...owner.slice(0,2),user.name,user.student_no,data.category,title,message,t,t]),
+        stmt(db,`INSERT INTO feedback (id,submission_id,account_type,account_id,author_name,author_number,category,title,message,created_at,updated_at,topic)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_type,account_id,submission_id) DO NOTHING`,
+          [id,submission,...owner.slice(0,2),user.name,user.student_no,category,title,message,t,t,topic]),
         stmt(db,`INSERT INTO feedback_events (id,feedback_id,version,status,reply,operator_id,operator_name,created_at)
           SELECT ?,id,1,'open','',?,?,? FROM feedback WHERE id=?`,[uuid(),user.id,user.name,t,id])
       ]);
