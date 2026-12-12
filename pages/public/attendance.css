@@ -210,6 +210,65 @@
 }
 @media(max-height:450px){#period-picker footer{position:static}}
 @media(prefers-reduced-motion:no-preference){
-  #period-picker[open]{animation:period-in .18s ease-out}
+  #period-picker[open],#reason-picker[open]{animation:period-in .18s ease-out}
   @keyframes period-in{from{opacity:0;transform:translateY(12px)}}
 }
+
+/* Common score reason picker */
+.reason-field input[name=reason]{padding-right:50px!important}
+#reason-picker{position:fixed;inset:auto;margin:0;width:440px;max-width:100%;border:1px solid #fff;background:linear-gradient(150deg,#fffffffa,#f6fcf9f7 65%,#eaf5eff5);backdrop-filter:blur(26px);color:#183c32;border-radius:26px;box-shadow:0 22px 60px #173f3229,0 3px 10px #27483912;padding:0;overflow:auto;overscroll-behavior:contain;max-height:85vh;max-height:85dvh}
+#reason-picker::backdrop{background:#17392e18;backdrop-filter:none}
+#reason-picker svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#reason-picker .sheet{padding:20px 20px 0}
+#reason-picker .title{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+#reason-picker h2{font-size:19px;margin:0}
+#reason-picker .title i,#reason-picker .close{display:grid;place-items:center;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;background:#e2f3eb;color:#217453;border:none}
+#reason-picker .title-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+#reason-picker .close{position:static;background:#eaf0ed;color:#526b60;box-shadow:none}
+#reason-picker .close svg{width:17px}
+#reason-picker .reason-mode-btn{min-height:32px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;background:#e4f4ec;color:#176247;border:1px solid #b8dcc9;box-shadow:none}
+#reason-picker .period{display:flex;align-items:center;gap:7px;margin:16px 0 10px;font-size:14px;font-weight:600;color:#1b4d3e}
+#reason-picker .period.is-minus{color:#8c2a2a}
+#reason-picker .period svg{width:18px;color:#2e8465}
+#reason-picker .period.is-minus svg{color:#c0392b}
+#reason-picker .period:after{content:'';height:1px;flex:1;background:#dae7df}
+#reason-picker .period small{order:1;font-size:12px;color:#627d72;font-weight:400}
+#reason-picker .reason-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#reason-picker .reason-chip{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 12px;border-radius:14px;background:#ffffffcc;border:1px solid #dae7e0;box-shadow:0 2px 4px #234d3910,inset 0 1px 1px #fff;color:inherit;text-align:left;font-size:14px;font-weight:500;transition:.15s}
+#reason-picker .reason-chip-name{overflow-wrap:anywhere;line-height:1.35}
+#reason-picker .reason-chip[aria-pressed=true]{background:linear-gradient(155deg,#e1f7ec,#ccebdc);color:#106348;border-color:#85c3a6;font-weight:650}
+#reason-picker .reason-chip.is-minus[aria-pressed=true]{background:linear-gradient(155deg,#fdeeee,#f9dada);color:#9b1c1c;border-color:#e2a3a3}
+#reason-picker .reason-pts{flex-shrink:0;font-size:13px;font-weight:700;white-space:nowrap}
+#reason-picker .reason-empty-group{margin:0 0 8px;font-size:13px;color:#6a8378}
+#reason-picker .reason-empty-state{margin:20px 0 12px;font-size:14px;color:#557065;text-align:center;line-height:1.6}
+#reason-picker .reason-empty-actions{display:flex;justify-content:center;margin-bottom:14px}
+#reason-picker .reason-editor{padding:12px;margin-bottom:12px;border-radius:16px;background:#f2faf6;border:1px solid #cfe4d9}
+#reason-picker .reason-editor-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px}
+#reason-picker .reason-editor label{display:block;font-size:12px;font-weight:600;color:#3d5f52;margin-bottom:6px}
+#reason-picker .reason-editor input,#reason-picker .reason-editor select{width:100%;min-height:38px;margin-top:4px;font-size:14px}
+#reason-picker .reason-editor-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+#reason-picker .reason-manage-list{display:flex;flex-direction:column;gap:8px}
+#reason-picker .reason-manage-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:14px;background:#ffffffcf;border:1px solid #dae7e0}
+#reason-picker .reason-manage-main{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+#reason-picker .reason-manage-main strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+#reason-picker .reason-manage-ops{display:flex;gap:6px;flex-shrink:0}
+#reason-picker .reason-mini{min-height:30px;padding:0 10px;border-radius:10px;font-size:12px}
+#reason-picker button.ok{min-height:38px;padding:0 16px;border-radius:12px;border:1px solid #20684f;color:#fff;font-weight:600;background:linear-gradient(160deg,#388867,#176148);box-shadow:0 4px 10px #215f4926}
+#reason-picker footer{position:sticky;bottom:0;padding:12px 20px calc(15px + env(safe-area-inset-bottom));margin-top:16px;border-top:1px solid #dbe8e0;background:#f8fcfaf2;backdrop-filter:blur(20px)}
+#reason-picker .summary{font-size:12px;color:#657f73;margin:0}
+@media(max-width:768px){
+  #reason-picker{width:100%;bottom:0;left:0;border-radius:30px 30px 0 0;border-bottom:none;max-height:88dvh}
+  #reason-picker::backdrop{background:#122e2552;backdrop-filter:blur(2px)}
+  #reason-picker .sheet{padding:0 16px}
+  #reason-picker .handle{width:39px;height:5px;border-radius:5px;background:#c6d5cd;margin:9px auto 14px}
+  #reason-picker footer{padding-inline:16px}
+  #reason-picker .reason-chip{min-height:46px}
+}
+@media(max-width:420px){
+  #reason-picker .reason-grid{grid-template-columns:1fr}
+}
+
+.reason-field input[name=reason]{padding-right:50px!important}
+#reason-picker .reason-error{color:#a62c33;font-size:14px;margin:8px 0;overflow-wrap:anywhere}
+#reason-picker .reason-manage-main{overflow-wrap:anywhere}
+#reason-picker .reason-manage-ops button{min-height:38px}

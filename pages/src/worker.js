@@ -127,7 +127,7 @@ const publicUser = (u, env) => ({
   classNumber:classNumber(u),agentAvailable:isAgentClass(classNumber(u))&&!u.must_change_password,
   ...(u.role==='advisor'?{classes:u.classes}: {})
 });
-const reasonQuery = `SELECT r.* FROM reason_versions r WHERE r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) ORDER BY r.reason_code`;
+const reasonQuery = `SELECT r.* FROM reason_versions r WHERE r.reason_code NOT GLOB 'common:*' AND r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) ORDER BY r.reason_code`;
 
 async function setup(request, env, data) {
   const db = env.DB;
@@ -743,6 +743,58 @@ export function validateReasons(rows) {
     return { code, name, points: r.points, enabled: r.enabled };
   });
 }
+
+// Each shortcut is a separate immutable version chain. Records still save literal manual scores.
+const commonQuery=`SELECT r.reason_code AS id,r.version,r.name,
+  CASE WHEN r.score_tenths>0 THEN 'plus' ELSE 'minus' END AS group_type,
+  abs(r.score_tenths) AS default_tenths
+  FROM reason_versions r
+  WHERE r.reason_code GLOB 'common:*' AND r.enabled=1
+  AND NOT EXISTS(SELECT 1 FROM reason_versions newer WHERE newer.reason_code=r.reason_code AND newer.version>r.version)
+  ORDER BY r.score_tenths<0,r.published_at,r.id`;
+
+async function saveCommonReason(db,user,data){
+  admin(user);
+  const {action}=data||{};
+  if(!['create','update','delete'].includes(action))fail(400,'无效操作');
+  const creating=action==='create',removed=action==='delete';
+  const id=creating?'common:'+uuid().replaceAll('-',''):clean(data.id,'常用事由编号',40);
+  const [list,counter]=await db.batch([
+    stmt(db,commonQuery,[]),
+    stmt(db,"SELECT COUNT(*) AS n FROM reason_versions WHERE reason_code GLOB 'common:*'",[])
+  ]);
+  const previous=list.results.find(item=>item.id===id);
+  if(!creating&&(!previous||previous.version!==data.version))fail(409,'该事由已变更，请重新打开面板核对');
+  const version=(previous?.version||0)+1;
+  const name=removed?previous.name:clean(data.name,'事由名称',80);
+  const group=removed?previous.group_type:data.groupType;
+  if(!['plus','minus'].includes(group))fail(400,'请选择加分或扣分');
+  const points=removed?previous.default_tenths/10:data.points;
+  if(!Number.isFinite(points)||points<0.1||points>10000||Math.abs(points*10-Math.round(points*10))>1e-8)
+    fail(400,'默认分值应为 0.1 至 10000，最多保留一位小数');
+  const normalized=normalizeReasonName(name);
+  if(!normalized)fail(400,'请填写事由名称');
+  if(!removed&&list.results.some(r=>r.id!==id&&r.group_type===group&&normalizeReasonName(r.name)===normalized))
+    fail(409,'本组已有同名常用事由');
+  const item={id,version,name,group_type:group,default_tenths:Math.round(points*10)};
+  const t=now(),verb={create:'新增',update:'修改',delete:'删除'}[action];
+  // Abort the transaction if another manager changed this class's list after validation.
+  try{
+    const result=await db.batch([
+      stmt(db,`SELECT abs(CASE WHEN count(*)!=? THEN CAST('-9223372036854775808' AS INTEGER) ELSE 0 END)
+        FROM reason_versions WHERE reason_code GLOB 'common:*'`,[counter.results[0].n]),
+      stmt(db,'INSERT INTO reason_versions VALUES (?,?,?,?,?,?,?,?)',
+        [uuid(),id,version,name,item.default_tenths*(group==='minus'?-1:1),removed?0:1,user.id,t]),
+      audit(db,user,'common_reason',id,action,previous||null,removed?null:item,verb+'常用事由「'+name+'」',null,null,t),
+      stmt(db,commonQuery,[])
+    ]);
+    return json({id,rows:result[3].results},creating?201:200);
+  }catch(error){
+    if(/integer overflow|UNIQUE constraint failed: reason_versions/i.test(error.message))fail(409,'列表已变更，请重新打开面板核对');
+    throw error;
+  }
+}
+
 async function publishReasons(db, user, data) {
   admin(user); const rows = validateReasons(data.reasons), explanation = clean(data.explanation, '发布原因', 500);
   const old = await all(db, reasonQuery, []), t = now(), changes = [];
@@ -1001,8 +1053,13 @@ async function route(request, env, identity) {
   }
   if (path==='/api/attendance'||path.startsWith('/api/attendance/'))return attendanceRoutes.route({request,db,user,path,url});
   if (path === '/api/semesters' && method === 'GET') return json({ rows: await semesterRows(db) });
+  if(path==='/api/common-reasons'){
+    staff(user);
+    if(method==='GET')return json({rows:await all(db,commonQuery,[])});
+    if(method==='POST')return saveCommonReason(db,user,await body(request));
+  }
   if (path === '/api/reasons' && method === 'GET') {
-    if (url.searchParams.get('history')==='1') { admin(user); return json({ rows: await all(db, 'SELECT * FROM reason_versions ORDER BY reason_code,version DESC', []) }); }
+    if (url.searchParams.get('history')==='1') { admin(user); return json({ rows: await all(db, "SELECT * FROM reason_versions WHERE reason_code NOT GLOB 'common:*' ORDER BY reason_code,version DESC", []) }); }
     return json({ rows: await all(db, reasonQuery, []) });
   }
   if (path === '/api/summary' && method === 'GET') return json(await summary(db, user, url.searchParams.get('semester')));
