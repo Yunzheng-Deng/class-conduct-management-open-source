@@ -1,3 +1,4 @@
+import {DEFAULT_OVERVIEW_SORT,nextOverviewSort,filterAndSortOverview} from './overview-sort.js';
 import {bindReasonPicker} from './reason-picker.js';
 import {createRoleSync} from './role-sync.js';
 import {captureLiquidNav,mountLiquidNav} from './liquid-nav.js';
@@ -108,16 +109,16 @@ async function requestApi(path,data,method){
   return result;
 }
 async function busy(button,task){const label=button?.textContent;if(button){button.disabled=true;button.textContent='处理中…';}try{return await task();}catch(e){toast(e.message);return null;}finally{if(button?.isConnected){button.disabled=false;button.textContent=label;}}}
-function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.8.2</strong></span></div></footer></div>';}
+function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.8.3</strong></span></div></footer></div>';}
 const icon=(paths,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`;
-function renderLogin(){
+function renderLogin(){resetOverview();
   rememberAdvisorClass('');
   shellMediaController?.abort();
   $('#offline').hidden=true;
   const eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
   const eyeOff=icon('<path d="m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.7M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a11 11 0 0 0 5.1-1.3M10 10a2.8 2.8 0 0 0 4 4"/>');
   const remembered=lastStudentNo();
-  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.8.2</strong></span></div></footer></div>`;
+  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.8.3</strong></span></div></footer></div>`;
   const form=$('#login-form'),number=$('#login-no'),password=$('#login-password'),toggle=$('#toggle-login-password'),button=$('#login-submit');
   let autoFilled=false,autoFilledNo='',inputTouched=false;
   loadRememberedLogin().then(saved=>{
@@ -158,7 +159,7 @@ function renderLogin(){
 function renderSetup(){authLayout(`<h2>首次启用系统</h2>${notice('只创建班长本人账号。其余同学登录后再批量导入；旧Excel不迁入。')}<form id="setup-form"><label>初始化密钥</label><input name="setupKey" type="password" required autocomplete="off" placeholder="部署时配置的SETUP_KEY"><label>你的固定学号</label><input name="studentNo" required maxlength="30" autocomplete="off"><label>你的姓名</label><input name="name" required maxlength="30" autocomplete="off"><button type="submit" class="primary">创建管理员与本学期</button></form>`);
   $('#setup-form').onsubmit=e=>{e.preventDefault();busy($('button',e.target),async()=>{const r=await api('/setup',Object.fromEntries(new FormData(e.target)));authLayout(`<h2>管理员已创建</h2>${notice('初始密码只显示这一次，请先保存。登录后必须修改密码。','warn')}<div class="credentials">学号：${esc(r.studentNo)}<br>初始密码：${esc(r.password)}</div><button id="save-admin" class="primary" style="margin-top:20px">保存初始凭证</button><button id="to-login" style="margin-top:12px">进入登录</button>`);$('#save-admin').onclick=()=>download(new Blob([`软件技术10001班管理员初始凭证\n学号：${r.studentNo}\n初始密码：${r.password}\n请登录后立即改密，不要公开传播。`],{type:'text/plain;charset=utf-8'}),'管理员初始凭证.txt');$('#to-login').onclick=renderLogin;});};
 }
-async function enter(bootstrap){
+async function enter(bootstrap){resetOverview();
   rememberStudentNo(state.user.studentNo);
   if(state.user.mustChangePassword){authLayout(`<h2>先修改初始密码</h2>${notice('新密码至少10位，须同时包含字母和数字。保存后直接进入系统。')}<div id="password-root"></div>`);passwordForm($('#password-root'));return;}
   if(!bootstrap)bootstrap=await api('/bootstrap?'+new URLSearchParams({semester:state.semester}));
@@ -222,9 +223,9 @@ async function renderShell(){
   const menu=navItems(),sem=selectedSemester();
   const classSelector=state.user.role==='advisor'?'<div class="class-context"><label for="class-picker">查看班级</label><select id="class-picker">'+state.user.classes.map(number=>'<option value="'+esc(number)+'" '+(number===state.user.classNumber?'selected':'')+'>软件技术'+esc(number)+'班</option>').join('')+'</select></div>':'';
   const navGroup=(title,items)=>items.length?'<div class="nav-group"><p class="nav-group-title">'+title+'</p>'+items.map(([id,label])=>'<button data-nav="'+id+'" class="'+(state.view===id?'active':'')+'" '+(state.view===id?'aria-current="page"':'')+'>'+icon(navPaths[id])+'<span>'+label+'</span></button>').join('')+'</div>':'';
-  $('#app').innerHTML='<div class="shell'+(state.user.role==='student'?' student-shell':state.user.role==='advisor'?' advisor-shell':'')+'"><button class="nav-backdrop" type="button" aria-label="收起导航" hidden></button><aside class="sidebar" id="main-sidebar" aria-label="主导航"><a class="brand" href="#" aria-label="返回首页"><span><strong>软件技术 '+esc(state.user.classNumber||'10001')+' 班</strong><small>班级考勤操行分管理系统</small></span></a><nav class="nav">'+navGroup('我的账号',menu.filter(([id])=>['mine','notice','feedback','developerFeedback'].includes(id)))+navGroup('日常工作',menu.filter(([id])=>['overview','entry','attendance'].includes(id)))+navGroup('班级管理',menu.filter(([id])=>['logs','users','cadres','standards','semesters','exports'].includes(id)))+'</nav><div class="side-note"><span>仅供班级内部使用</span><span>开源版</span><small>版本号 V1.8.2</small></div></aside><section class="workspace"><header class="topbar"><div class="topbar-context"><button id="nav-toggle" type="button" aria-label="展开导航" aria-controls="main-sidebar" aria-expanded="false">'+icon('<path d="M4 6h16M4 12h16M4 18h16"/>')+'</button>'+classSelector+'<div class="semester-context"><label for="semester-picker">查看学期 <span id="semester-status">'+(sem.status==='archived'?'已归档':'当前学期')+'</span></label><select id="semester-picker">'+state.semesters.map(s=>'<option value="'+esc(s.id)+'" '+(state.semester===s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></div></div>'+'<div class="topbar-account"><button id="topbar-settings" class="identity" type="button" title="个人设置" aria-label="'+esc(state.user.name)+'，打开个人设置" '+(state.view==='settings'?'aria-current="page"':'')+'><span class="user-avatar" aria-hidden="true">'+esc(state.user.name.slice(-1))+'</span><span class="identity-text"><strong>'+esc(state.user.name)+'</strong><small class="identity-role role-'+esc(state.user.role)+'">'+esc(roleTitle(state.user))+'</small></span></button></div></header><main class="content" id="content" tabindex="-1"></main></section></div>';
+  $('#app').innerHTML='<div class="shell'+(state.user.role==='student'?' student-shell':state.user.role==='advisor'?' advisor-shell':'')+'"><button class="nav-backdrop" type="button" aria-label="收起导航" hidden></button><aside class="sidebar" id="main-sidebar" aria-label="主导航"><a class="brand" href="#" aria-label="返回首页"><span><strong>软件技术 '+esc(state.user.classNumber||'10001')+' 班</strong><small>班级考勤操行分管理系统</small></span></a><nav class="nav">'+navGroup('我的账号',menu.filter(([id])=>['mine','notice','feedback','developerFeedback'].includes(id)))+navGroup('日常工作',menu.filter(([id])=>['overview','entry','attendance'].includes(id)))+navGroup('班级管理',menu.filter(([id])=>['logs','users','cadres','standards','semesters','exports'].includes(id)))+'</nav><div class="side-note"><span>仅供班级内部使用</span><span>开源版</span><small>版本号 V1.8.3</small></div></aside><section class="workspace"><header class="topbar"><div class="topbar-context"><button id="nav-toggle" type="button" aria-label="展开导航" aria-controls="main-sidebar" aria-expanded="false">'+icon('<path d="M4 6h16M4 12h16M4 18h16"/>')+'</button>'+classSelector+'<div class="semester-context"><label for="semester-picker">查看学期 <span id="semester-status">'+(sem.status==='archived'?'已归档':'当前学期')+'</span></label><select id="semester-picker">'+state.semesters.map(s=>'<option value="'+esc(s.id)+'" '+(state.semester===s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></div></div>'+'<div class="topbar-account"><button id="topbar-settings" class="identity" type="button" title="个人设置" aria-label="'+esc(state.user.name)+'，打开个人设置" '+(state.view==='settings'?'aria-current="page"':'')+'><span class="user-avatar" aria-hidden="true">'+esc(state.user.name.slice(-1))+'</span><span class="identity-text"><strong>'+esc(state.user.name)+'</strong><small class="identity-role role-'+esc(state.user.role)+'">'+esc(roleTitle(state.user))+'</small></span></button></div></header><main class="content" id="content" tabindex="-1"></main></section></div>';
   mountLiquidNav($('.nav'),navMotion);
-  const go=view=>{readCache.clear();state.detailTab=null;state.view=view;state.page=1;state.filters={};state.logsPage=1;state.logFilters={};renderShell().catch(e=>toast(e.message));};
+  const go=view=>{rememberOverview();readCache.clear();state.detailTab=null;state.view=view;state.page=1;state.filters={};state.logsPage=1;state.logFilters={};renderShell().catch(e=>toast(e.message));};
   $$('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));$('.sidebar .brand').onclick=e=>{e.preventDefault();go(canBrowseClass()?'overview':'mine');};
   $('#topbar-settings').onclick=()=>go('settings');
   const toggle=$('#nav-toggle'),backdrop=$('.nav-backdrop'),mobile=matchMedia('(max-width: 767.98px)');
@@ -232,7 +233,7 @@ async function renderShell(){
   setMenu(false);mobile.addEventListener('change',()=>setMenu(false),{signal:shellMediaController.signal});
   toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';setMenu(open);if(open)$('[data-nav]').focus();};backdrop.onclick=()=>{setMenu(false);toggle.focus();};
   $('.shell').onkeydown=e=>{if(e.key==='Escape'){const wasOpen=toggle.getAttribute('aria-expanded')==='true';setMenu(false);if(wasOpen)toggle.focus();}};
-  $('#semester-picker').onchange=async e=>{readCache.clear();state.semester=e.target.value;state.detailTab=null;state.page=1;state.filters={};state.logsPage=1;$('#semester-status').textContent=selectedSemester().status==='archived'?'已归档':'当前学期';try{await renderContent();}catch(error){toast(error.message);}};
+  $('#semester-picker').onchange=async e=>{resetOverview();readCache.clear();state.semester=e.target.value;state.detailTab=null;state.page=1;state.filters={};state.logsPage=1;$('#semester-status').textContent=selectedSemester().status==='archived'?'已归档':'当前学期';try{await renderContent();}catch(error){toast(error.message);}};
   const classPicker=$('#class-picker');
   if(classPicker)classPicker.onchange=()=>switchAdvisorClass(classPicker.value);
   await renderContent();
@@ -242,7 +243,7 @@ async function switchAdvisorClass(number){
   if(previous.role!=='advisor'||number===previous.classNumber)return;
   ++renderSequence;
   readCache.clear();
-  state.user={...previous,classNumber:number};
+  resetOverview();state.user={...previous,classNumber:number};
   state.semester='';state.members=[];state.users=[];
   state.filters={};state.page=1;state.detailTab=null;state.summarySearch='';
   $('#content').innerHTML='<div class="loading">正在切换班级…</div>';
@@ -274,17 +275,76 @@ async function renderContent(){const seq=++renderSequence,root=$('#content');roo
   root.innerHTML=notice(e.message,'error')+'<button type="button" class="primary" id="retry-content">重新读取</button>';
   $('#retry-content',root).onclick=()=>renderContent();
 }}
+// In-memory only. Keep the clicked row at its previous height even if the list order changes.
+let overviewPosition=null;
+function resetOverview(){
+  overviewPosition=null;
+  state.summarySearch='';
+  state.summaryBelowBase=false;
+  state.summarySort={...DEFAULT_OVERVIEW_SORT};
+}
+function rememberOverview(anchor){
+  const body=$('#summary-body'),wrap=body?.closest('.table-wrap');
+  if(!wrap||state.view!=='overview'||state.detailTab||!canBrowseClass())return;
+  const first=anchor||$$('[data-detail]',body).find(b=>b.getBoundingClientRect().top>=0);
+  overviewPosition={user:state.user,semester:state.semester,student:first?.dataset.detail,
+    offset:first?.getBoundingClientRect().top,top:window.scrollY,left:wrap.scrollLeft,inner:wrap.scrollTop};
+}
+function restoreOverview(){
+  const pos=overviewPosition;
+  overviewPosition=null;
+  if(!pos||pos.user!==state.user||pos.semester!==state.semester)return;
+  const body=$('#summary-body'),wrap=body.closest('.table-wrap');
+  wrap.scrollTop=pos.inner;
+  wrap.scrollLeft=pos.left;
+  const anchor=$$('[data-detail]',body).find(b=>b.dataset.detail===pos.student);
+  const top=anchor?window.scrollY+anchor.getBoundingClientRect().top-pos.offset:pos.top;
+  window.scrollTo({top,behavior:'instant'});
+}
 function renderOverview(){const rows=state.members,own=state.user.role==='student',sum=(key)=>rows.reduce((a,r)=>a+Number(r[key]),0);
-  $('#content').innerHTML=heading(own?'我的操行分':'班级汇总',own?'查看本人的本学期得分与明细。':'基础分 290.0 分')+archivedNotice()+
+  const baseTenths=Number(selectedSemester()?.base_score_tenths)||2900;
+  const belowCount=rows.filter(r=>Number(r.total)<baseTenths).length;
+  if(!state.summarySort)state.summarySort={...DEFAULT_OVERVIEW_SORT};
+  const sortHead=(key,label)=>own?`<th>${label}</th>`:`<th data-sort-th="${key}" aria-sort="none"><button type="button" class="sort-btn" data-sort-key="${key}"><span>${label}</span><span class="sort-arrow" aria-hidden="true">↕</span></button></th>`;
+  $('#content').innerHTML=heading(own?'我的操行分':'班级汇总',own?'查看本人的本学期得分与明细。':`基础分 ${points(baseTenths)} 分`)+archivedNotice()+
     (!own&&state.user.classNumber!=='10002'&&rows.length!==47?notice(`当前学期名单${rows.length}人，应为47人。请管理员核对并补全名单。`,'warn'):'')+
-    `<div class="metrics summary-metrics"><div class="metric"><span>${own?'本学期最终得分':'人数'}</span><strong>${own?points(rows[0]?.total||2900):rows.length}</strong>${own?'<small>基础分 290.0</small>':''}</div><div class="metric"><span>累计加分${own?'':' · 全班'}</span><strong class="positive">+${points(sum('plus'))}</strong>${own?'<small>仅统计有效记录</small>':''}</div><div class="metric"><span>累计扣分${own?'':' · 全班'}</span><strong class="negative">-${points(sum('minus'))}</strong>${own?'<small>作废记录不计入</small>':''}</div><div class="metric"><span>请假次数${own?'':' · 全班'}</span><strong>${sum('leave_count')}<small>次</small></strong></div></div>`+
-    `<div class="card"><div class="table-title"><h2>${own?'本学期概览':'学生分数'}</h2><span class="muted">${esc(selectedSemester().name)}</span></div>${!own?'<input id="summary-search" placeholder="按学号或姓名查找" aria-label="查找学生" style="max-width:330px;margin-bottom:15px">':''}<div class="table-wrap"><table class="summary-table"><thead><tr><th>学号</th><th>姓名</th><th>请假次数</th><th>累计加分</th><th>累计扣分</th><th>最终得分</th><th></th></tr></thead><tbody id="summary-body"></tbody></table></div></div>`;
-  function showRows(search=''){$('#summary-body').innerHTML=rows.filter(r=>(r.student_no+' '+r.name).includes(search)).map(r=>`<tr><td>${esc(r.student_no)}</td><td><strong>${esc(r.name)}</strong></td><td>${r.leave_count??0}</td><td class="positive">+${points(r.plus)}</td><td class="negative">-${points(r.minus)}</td><td><strong>${points(r.total)}</strong></td><td><button data-detail="${esc(r.student_id)}">看明细</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">暂无匹配学生</td></tr>';$$('[data-detail]').forEach(b=>b.onclick=()=>{state.detailTab='scores';state.filters={student:b.dataset.detail};state.page=1;renderShell().catch(e=>toast(e.message));});}showRows(state.summarySearch||'');
+    `<div class="metrics summary-metrics"><div class="metric"><span>${own?'本学期最终得分':'人数'}</span><strong>${own?points(rows[0]?.total||baseTenths):rows.length}</strong>${own?`<small>基础分 ${points(baseTenths)}</small>`:''}</div><div class="metric"><span>累计加分${own?'':' · 全班'}</span><strong class="positive">+${points(sum('plus'))}</strong>${own?'<small>仅统计有效记录</small>':''}</div><div class="metric"><span>累计扣分${own?'':' · 全班'}</span><strong class="negative">-${points(sum('minus'))}</strong>${own?'<small>作废记录不计入</small>':''}</div><div class="metric"><span>请假次数${own?'':' · 全班'}</span><strong>${sum('leave_count')}<small>次</small></strong></div></div>`+
+    `<div class="card"><div class="table-title"><h2>${own?'本学期概览':'学生分数'}</h2><span class="muted">${esc(selectedSemester().name)}</span></div>${!own?`<div class="summary-toolbar"><input id="summary-search" placeholder="按学号或姓名查找" aria-label="查找学生"><button type="button" id="summary-below-base" class="summary-filter-btn" aria-pressed="${state.summaryBelowBase?'true':'false'}">仅看低于基础分（${belowCount}）</button></div>`:''}<div class="table-wrap"><table class="summary-table"><thead><tr>${sortHead('student_no','学号')}<th>姓名</th>${sortHead('leave_count','请假次数')}${sortHead('plus','累计加分')}${sortHead('minus','累计扣分')}${sortHead('total','最终得分')}<th></th></tr></thead><tbody id="summary-body"></tbody></table></div></div>`;
+  function syncSortHeaders(){
+    if(own)return;
+    const {key,dir}=state.summarySort||DEFAULT_OVERVIEW_SORT;
+    $$('[data-sort-th]').forEach(th=>{
+      const k=th.dataset.sortTh,active=k===key;
+      th.setAttribute('aria-sort',active?(dir==='asc'?'ascending':'descending'):'none');
+      const btn=$('.sort-btn',th),arrow=$('.sort-arrow',th);
+      if(btn)btn.classList.toggle('is-active',active);
+      if(arrow)arrow.textContent=active?(dir==='asc'?'↑':'↓'):'↕';
+    });
+  }
+  function showRows(){
+    const visible=own?rows:filterAndSortOverview(rows,{search:state.summarySearch||'',belowBase:Boolean(state.summaryBelowBase),baseTenths,sort:state.summarySort});
+    $('#summary-body').innerHTML=visible.map(r=>`<tr><td>${esc(r.student_no)}</td><td><strong>${esc(r.name)}</strong></td><td>${r.leave_count??0}</td><td class="positive">+${points(r.plus)}</td><td class="negative">-${points(r.minus)}</td><td><strong>${points(r.total)}</strong></td><td><button data-detail="${esc(r.student_id)}">看明细</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">暂无匹配学生</td></tr>';
+    $$('[data-detail]').forEach(b=>b.onclick=()=>{rememberOverview(b);window.scrollTo({top:0,behavior:'instant'});state.detailTab='scores';state.filters={student:b.dataset.detail};state.page=1;renderShell().catch(e=>toast(e.message));});
+    syncSortHeaders();
+  }
+  showRows();restoreOverview();
   const search=$('#summary-search');
   if(search){
     search.value=state.summarySearch||'';
-    search.oninput=e=>{state.summarySearch=e.target.value.trim();showRows(state.summarySearch);};
+    search.oninput=e=>{state.summarySearch=e.target.value.trim();showRows();};
   }
+  const belowBtn=$('#summary-below-base');
+  if(belowBtn){
+    belowBtn.onclick=()=>{
+      state.summaryBelowBase=!state.summaryBelowBase;
+      belowBtn.setAttribute('aria-pressed',state.summaryBelowBase?'true':'false');
+      showRows();
+    };
+  }
+  $$('[data-sort-key]').forEach(btn=>btn.onclick=()=>{
+    state.summarySort=nextOverviewSort(state.summarySort,btn.dataset.sortKey);
+    showRows();
+  });
 }
 async function withDuplicate(task){
   let confirmed=false, review;
@@ -721,7 +781,7 @@ async function applyRoleIdentity(identity){
   const previous=state.user;
   if(!previous||previous.id!==identity.id||previous.classNumber!==identity.classNumber||previous.role==='advisor')return;
   if(previous.role===identity.role&&(previous.officeName||'')===identity.officeName)return;
-  state.user={...previous,role:identity.role,officeName:identity.officeName};
+  resetOverview();state.user={...previous,role:identity.role,officeName:identity.officeName};
   state.members=[];state.users=[];state.filters={};state.page=1;readCache.clear();
   closeDialog();state.detailTab=null;state.view=canBrowseClass()?'overview':'mine';
   await renderShell();toast('班委身份已更新');
@@ -772,6 +832,7 @@ async function refreshReturnedPage(){
   refreshOnReturn=false;
   readCache.clear();
   if(state.view==='settings')return;
+  rememberOverview();
   const draft=captureEntryForm();
   const {user,view,semester}=state;
   await renderContent();
@@ -804,6 +865,7 @@ enablePullRefresh({
     }
     const {user,view,semester}=state;
     const root=$('#content');
+    rememberOverview();
     const draft=captureEntryForm();
     const fields=$$('input[id]:not([type="file"]),select[id],textarea[id]',root)
       .map(field=>({id:field.id,value:field.value,checked:field.checked}));
