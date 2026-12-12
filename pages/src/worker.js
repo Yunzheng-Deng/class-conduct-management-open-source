@@ -251,8 +251,13 @@ export function normalizeReasonName(value) {
     .toLowerCase();
 }
 async function checkScoreDuplicates(db, members, reason, date, excluded, data, agent) {
-  const where = "r.semester_student_id IN (SELECT value FROM json_each(?)) AND r.status='valid' AND r.id!=? AND (r.occurred_on=? OR r.score_tenths=?)";
-  const args = [JSON.stringify(members), excluded, date, reason.score_tenths];
+  // Manual entry (including multi-select) checks only the entered day.
+  // Document imports and agent batches also compare other dates in this semester.
+  const crossCheck = agent || data.documentImport === true;
+  const where = "r.semester_student_id IN (SELECT value FROM json_each(?)) AND r.status='valid' AND r.id!=? AND " +
+    (crossCheck ? "(r.occurred_on=? OR r.score_tenths=?)" : "r.occurred_on=?");
+  const args = [JSON.stringify(members), excluded, date];
+  if (crossCheck) args.push(reason.score_tenths);
   const candidates = await all(db, `SELECT r.id,r.version,r.reason_code,r.source_note,r.score_tenths,r.occurred_on,
     m.name_snapshot AS name,v.name AS reason_name
     FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id
