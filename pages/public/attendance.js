@@ -1,3 +1,4 @@
+import {bindPeriodPicker} from './period-picker.js';
 import {newSubmissionId} from './submission-id.js';
 import {recordDateFields,bindRecordDate} from './record-date.js';
 import {attendanceTimeText} from './attendance-time.js';
@@ -17,11 +18,12 @@ export function createAttendancePage({state,api,$,$$,esc,heading,notice,selected
     }
   }
   function fields(row={},prefix='attendance'){
-    const sem=selectedSemester();return `<div class="form-row"><div><label for="${prefix}-kind">考勤类型</label><select id="${prefix}-kind" name="kind">${kindOptions(row.kind||'leave')}</select></div><div>${recordDateFields(prefix,row.occurred_on,sem,esc,today())}</div></div><label for="${prefix}-periods">时间／课节说明（选填）</label><input id="${prefix}-periods" name="timeText" maxlength="300" value="${esc(attendancePeriods(row.periods))}" placeholder="例如：一天、半天、上午、第3节，也可留空" aria-describedby="${prefix}-period-hint"><p id="${prefix}-period-hint" class="muted attendance-field-hint">自由填写，按原文保存，不计算时长或节数。</p><div id="${prefix}-reason-field"><label for="${prefix}-reason">请假原因</label><textarea id="${prefix}-reason" name="reason" required maxlength="300" placeholder="例如：身体不适，只需填写原因">${esc(row.reason_text||'')}</textarea></div><div id="${prefix}-deduction-field"><label for="${prefix}-deduction">本次扣分（每人）</label><input id="${prefix}-deduction" name="deductionPoints" type="number" min="0" max="10000" step="0.1" inputmode="decimal" value="${row.kind&&row.kind!=='leave'?(row.deduction_tenths||0)/10:''}" placeholder="由填写人填写，0表示不扣分"><p class="muted attendance-field-hint">按本条记录填写，不按时间说明换算分值。</p></div><div id="${prefix}-preview" class="attendance-preview" aria-live="polite"></div>`;
+    const sem=selectedSemester();return `<div class="form-row"><div><label for="${prefix}-kind">考勤类型</label><select id="${prefix}-kind" name="kind">${kindOptions(row.kind||'leave')}</select></div><div>${recordDateFields(prefix,row.occurred_on,sem,esc,today())}</div></div><label for="${prefix}-periods">时间／课节说明（选填）</label><div class="period-field"><input id="${prefix}-periods" name="timeText" maxlength="300" value="${esc(attendancePeriods(row.periods))}" placeholder="请选择或直接输入" autocomplete="off"><button type="button" class="period-toggle" aria-label="选择时间与课节" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div><div id="${prefix}-reason-field"><label for="${prefix}-reason">请假原因</label><textarea id="${prefix}-reason" name="reason" required maxlength="300" placeholder="例如：身体不适，只需填写原因">${esc(row.reason_text||'')}</textarea></div><div id="${prefix}-deduction-field"><label for="${prefix}-deduction">本次扣分（每人）</label><input id="${prefix}-deduction" name="deductionPoints" type="number" min="0" max="10000" step="0.1" inputmode="decimal" value="${row.kind&&row.kind!=='leave'?(row.deduction_tenths||0)/10:''}" placeholder="由填写人填写，0表示不扣分"><p class="muted attendance-field-hint">按本条记录填写，不按时间说明换算分值。</p></div><div id="${prefix}-preview" class="attendance-preview" aria-live="polite"></div>`;
   }
   function bindFields(form,prefix='attendance'){
     bindRecordDate(form);
     const kind=$('#'+prefix+'-kind',form),reason=$('#'+prefix+'-reason',form),periods=$('#'+prefix+'-periods',form);
+    bindPeriodPicker(periods);
     const update=()=>{
       const leave=kind.value==='leave',deduction=$('#'+prefix+'-deduction',form);$('#'+prefix+'-deduction-field',form).hidden=leave;deduction.disabled=leave;deduction.required=!leave;$('#'+prefix+'-reason-field',form).hidden=!leave;reason.disabled=!leave;
       const periodText=periods.value;
