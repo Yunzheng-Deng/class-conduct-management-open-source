@@ -336,7 +336,7 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
           const modeText=tableInfo?`（已识别为${tableInfo.label}）`:'';
           status.textContent=`共识别 ${currentRecords.length} 条${modeText}，已导入 ${completed.size} 条。可直接导入 ${okCount} 条，疑似重复 ${warnCount} 条（默认未勾选），需修正 ${errCount} 条。`;
 
-          const uniformDateBar=`<div class="import-summary"><span class="import-badge import-badge-ok">通过 ${okCount}</span><span class="import-badge import-badge-warn">疑似重复 ${warnCount}</span><span class="import-badge import-badge-err">需修正 ${errCount}</span></div><div class="card" style="margin-bottom:12px"><div class="form-row"><label>统一日期（仅补填空白日期，不覆盖已有日期）<input id="import-uniform-date" placeholder="例如：2026-11-12、9月 或 军训期间"></label></div><div class="form-footer" style="margin-top:8px"><button type="button" id="import-fill-date">补填空白日期并重新查重</button><button type="button" id="import-recheck">重新查重预览</button></div></div>`;
+          const uniformDateBar=`<div class="import-summary"><span class="import-badge import-badge-ok">通过 ${okCount}</span><span class="import-badge import-badge-warn">疑似重复 ${warnCount}</span><span class="import-badge import-badge-err">需修正 ${errCount}</span></div><div class="card" style="margin-bottom:12px"><label>统一日期（仅补填空白日期，不覆盖已有日期）<input id="import-uniform-date" placeholder="例如：2026-11-12、9月 或 军训期间"></label><div class="import-date-actions"><button type="button" id="import-fill-date">补填空白日期</button><button type="button" id="import-recheck">重新查重</button></div></div>`;
 
           preview.innerHTML=uniformDateBar+'<form id="import-review" novalidate>'+cardsHtml+'<div class="form-footer"><button class="primary" type="submit">一键导入已勾选记录</button></div></form>';
 
