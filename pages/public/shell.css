@@ -17,7 +17,7 @@
 .shell .muted { font-size: var(--font-caption); }
 .shell .card,.shell .metric { border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .shell .badge { background: var(--palette-eaf4ee); color: var(--color-primary); }
-.shell .badge.void { background: var(--palette-fcebed); color: var(--color-danger); }
+.shell .badge.void,.shell .badge.badge-deduct { background: var(--palette-fcebed); color: var(--color-danger); }
 .shell .notice:not(.warn):not(.error) { background: var(--palette-eaf4ee); color: var(--color-primary); }
 .shell .student-check:has(input:checked) { background: var(--palette-edf7f0); border-color: var(--palette-6dad89); }
 .shell .points-preview { background: var(--palette-f5faf7); border-color: var(--palette-a8c8b5); }

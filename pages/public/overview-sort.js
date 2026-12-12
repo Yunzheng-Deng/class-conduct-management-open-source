@@ -1,6 +1,6 @@
 export const DEFAULT_OVERVIEW_SORT={key:'student_no',dir:'asc'};
 
-const NUMERIC_KEYS=new Set(['leave_count','plus','minus','total']);
+const NUMERIC_KEYS=new Set(['leave_count','absent_count','late_count','plus','minus','total']);
 
 export function nextOverviewSort(current,key){
   const active=current||DEFAULT_OVERVIEW_SORT;
