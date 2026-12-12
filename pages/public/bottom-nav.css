@@ -16,6 +16,9 @@
 .dock-shell .bottom-dock button span{font-size:13px;line-height:18px;white-space:nowrap}
 .dock-shell .bottom-dock button:is(:hover,[aria-current],[data-nav=register]){color:var(--mint);font-weight:700}
 .dock-shell .bottom-dock button:not(:disabled):hover{background:none;border-color:transparent}
+.dock-shell .bottom-dock button:focus,.dock-shell .bottom-dock button:focus-visible{outline:none}
+.dock-shell .bottom-dock button:focus-visible:not([data-nav=register]){box-shadow:inset 0 0 0 2px rgba(8,117,85,.28)}
+.dock-shell .bottom-dock [data-nav=register]:focus-visible i{box-shadow:inset 0 2px 3px #fffc,0 0 0 3px rgba(8,117,85,.25),0 5px 14px #0f654a40}
 .bottom-dock i,.hub-link i{display:grid;place-items:center}
 .bottom-dock svg,.hub-link svg,.fast-feedback svg{width:22px;height:22px}
 .bottom-dock [data-nav=register] i{width:54px;height:54px;margin-top:-18px;border-radius:50%;background:linear-gradient(145deg,#27ac87,#006949);box-shadow:inset 0 2px 3px #fffc,0 5px 14px #0f654a40;border:1px solid white;color:white}
@@ -34,8 +37,9 @@
 .hub-link>svg{width:16px;opacity:.65}
 .version-note{display:flex;gap:14px;flex-wrap:wrap;margin-top:20px}
 .dock-shell .page-head{display:flex;align-items:center;justify-content:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:22px}
-.dock-shell .page-head-main{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
-.dock-shell .back-hub{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:6px 12px 6px 8px;border-radius:20px;font-size:13px;font-weight:600;color:var(--mint);background:var(--glass);border:1px solid rgba(255,255,255,.85);box-shadow:0 2px 8px #1846330d}
+.dock-shell .page-head-main{display:flex;align-items:center;gap:12px;flex-wrap:nowrap;min-width:0}
+.dock-shell .page-head-main>div{min-width:0;flex:1}
+.dock-shell .back-hub{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;white-space:nowrap;min-height:36px;padding:6px 12px 6px 8px;border-radius:20px;font-size:13px;font-weight:600;color:var(--mint);background:var(--glass);border:1px solid rgba(255,255,255,.85);box-shadow:0 2px 8px #1846330d}
 .dock-shell .back-hub svg{width:17px;height:17px}
 .dock-shell .page-head>button:last-child{margin-left:auto}
 .dock-shell .switch-tabs{display:inline-flex;gap:3px;padding:4px;background:#ffffff80;border-radius:30px;max-width:100%}
@@ -58,7 +62,7 @@
 .dock-shell .personal-detail table{min-width:0;width:100%}
 #attendance-entry-form ~ .attendance-metrics{display:none}
 .dock-shell .summary-wrap,.dock-shell .users-wrap{max-height:none}
-.dock-shell .summary-cards,.dock-shell .mobile-student-trigger{display:none}
+.dock-shell .summary-cards,.dock-shell .users-cards,.dock-shell .mobile-student-trigger{display:none}
 #student-picker-dialog{position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border:1px solid #fff;border-bottom:none;border-radius:30px 30px 0 0;background:linear-gradient(150deg,#fffffffa,#f6fcf9f7 65%,#eaf5eff5);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);color:#183c32;box-shadow:0 22px 60px #173f3229;padding:0;max-height:88dvh;overflow:hidden}
 #student-picker-dialog::backdrop{background:#122e2552;backdrop-filter:blur(2px)}
 #student-picker-dialog .sheet{display:flex;flex-direction:column;max-height:88dvh;padding:0 16px calc(16px + env(safe-area-inset-bottom))}
@@ -110,8 +114,13 @@
  .dock-shell .page-head:has([data-register]) p{display:none}
  .dock-shell .page-head:has([data-summary-tab]) .switch-tabs{order:3;width:100%}
  .dock-shell [data-summary-tab]{flex:1}
- .dock-shell .summary-wrap{display:none}
- .dock-shell .summary-cards{display:flex;flex-direction:column;gap:10px}
+ .dock-shell .summary-wrap,.dock-shell .users-wrap{display:none}
+ .dock-shell .summary-cards,.dock-shell .users-cards{display:flex;flex-direction:column;gap:10px}
+ .dock-shell .user-card-badges{display:flex;gap:6px;flex-shrink:0}
+ .dock-shell .user-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(19,34,29,.07)}
+ .dock-shell .user-card-actions button{min-height:34px;padding:5px 12px;font-size:13px;border-radius:12px}
+ .dock-shell .attendance-list .export-choice{flex-wrap:nowrap}
+ .dock-shell .attendance-list .export-choice button{white-space:nowrap;font-size:13px;padding:7px 12px;min-height:36px}
  .dock-shell .summary-card{padding:14px 16px;border-radius:18px;background:rgba(248,252,250,.88);border:1px solid rgba(255,255,255,.85);box-shadow:0 4px 14px #15402d0a}
  .dock-shell .summary-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
  .dock-shell .summary-card-meta{min-width:0}

@@ -14,6 +14,8 @@ export function bindStudentPicker(form, countEl) {
   syncCount();
   form.addEventListener('input', syncCount);
   form.addEventListener('change', syncCount);
+  panel.addEventListener('input', () => queueMicrotask(syncCount));
+  panel.addEventListener('change', () => queueMicrotask(syncCount));
   form.addEventListener('click', () => queueMicrotask(syncCount));
 
   trigger.onclick = () => {
@@ -25,7 +27,7 @@ export function bindStudentPicker(form, countEl) {
     dialog.innerHTML = `<div class="sheet"><div class="handle"></div><div class="sheet-head"><h2>选择学生</h2><button type="button" class="primary sheet-done">完成</button></div><div class="sheet-body"></div></div>`;
     const body = dialog.querySelector('.sheet-body');
     body.append(panel);
-    document.body.append(dialog);
+    form.append(dialog);
 
     const restore = () => {
       if (panel.parentElement !== card) card.append(panel);

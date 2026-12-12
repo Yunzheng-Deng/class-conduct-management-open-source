@@ -13,8 +13,8 @@ export function createAdvisorCadrePage({state,api,$,$$,esc,heading,openDialog,cl
     const [data,history]=await Promise.all([api('/cadres'),api('/cadres/history?page='+page)]);
     if(!active())return;
     const users=data.rows,chair=users.find(user=>user.role==='admin');
-    const person=user=>`<article class="cadre-person"><div><strong>${esc(user.name)}</strong><p class="muted">${esc(user.student_no)}</p><span class="badge">${esc(roleTitle(user))}</span>${user.status==='disabled'?'<span class="badge">账号停用</span>':''}</div><div class="cadre-actions"><button type="button" data-advisor-cadre="${esc(user.id)}">${user.role==='student'?'设置职位':'更改职位'}</button></div></article>`;
-    root.innerHTML=heading('班干管理','')+
+    const person=user=>`<article class="cadre-person"><div><strong>${esc(user.name)}</strong><p class="muted">${esc(user.student_no)}</p><span class="badge">${esc(roleTitle(user))}</span>${user.status==='disabled'?'<span class="badge void">账号停用</span>':''}</div><div class="cadre-actions"><button type="button" data-advisor-cadre="${esc(user.id)}">${user.role==='student'?'设置职位':'更改职位'}</button></div></article>`;
+    root.innerHTML=heading('班委管理','')+
       '<section class="card"><div class="table-title"><h2>现任班干</h2></div><div class="cadre-list">'+users.filter(user=>user.role!=='student').map(person).join('')+'</div></section>'+
       '<section class="card"><div class="table-title"><h2>学生</h2></div><input id="advisor-cadre-search" aria-label="查找学生" placeholder="输入姓名或学号"><div id="advisor-cadre-students" class="cadre-list"></div></section>'+
       '<section class="card"><div class="table-title"><h2>调整记录</h2></div>'+history.rows.map(log=>`<article class="log"><div class="log-head"><strong>${esc(log.advisor_name)}</strong><time>${esc(dateTime(log.operated_at))}</time></div><p>${esc(log.operation_reason)}</p><details><summary>查看调整前后</summary><p>原职位：${esc(describe(log.before_data))}</p><p>新职位：${esc(describe(log.after_data))}</p></details></article>`).join('')+
