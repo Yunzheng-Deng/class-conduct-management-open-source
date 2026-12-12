@@ -95,7 +95,7 @@ export function bindReasonPicker(form,prefix,{api,esc,toast,isAdmin,classKey}){
         const formHtml=managing?`<form class="reason-editor" id="reason-editor-form">
           <div class="reason-editor-row">
             <label>分组<select name="groupType"><option value="plus" ${editing?.group_type==='minus'?'':'selected'}>加分事由</option><option value="minus" ${editing?.group_type==='minus'?'selected':''}>扣分事由</option></select></label>
-            <label>默认分值<input name="points" type="number" min="0.1" max="10000" step="0.1" required inputmode="decimal" placeholder="如 2" value="${editing?esc(String(editing.default_tenths/10)):''}"></label>
+            <label>默认分值<input name="points" type="number" min="0.5" max="10000" step="0.5" required inputmode="decimal" placeholder="如 0.5、1、2" value="${editing?esc(String(editing.default_tenths/10)):''}"></label>
           </div>
           <label>事由名称<input name="name" required maxlength="80" placeholder="例如：志愿服务、早自习全勤、卫生值日" value="${editing?esc(editing.name):''}"></label>
           <div class="reason-editor-actions">
@@ -123,7 +123,7 @@ export function bindReasonPicker(form,prefix,{api,esc,toast,isAdmin,classKey}){
           const name=String(fd.get('name')||'').trim();
           const pts=Number(fd.get('points'));
           if(!name){toast('请填写常用事由名称');return;}
-          if(!Number.isFinite(pts)||pts<=0){toast('请填写大于 0 的默认分值');return;}
+          if(!Number.isFinite(pts)||pts<0.5||Math.abs(pts*2-Math.round(pts*2))>1e-8){toast('默认分值须为 0.5 的倍数（至少 0.5）');return;}
           if(saving)return;
           saving=true;submitBtn.disabled=true;
           try{

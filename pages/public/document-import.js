@@ -285,7 +285,7 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
           list.forEach((r,idx)=>{
             const pts=Number(r.points);
             const dateOk=r.date&&(isDateLabel(r.date)||(r.date>=semester.start_date&&r.date<=semester.end_date));
-            if(!r.saved&&r.type==='score'&&r.memberId&&dateOk&&r.detail&&r.detail.length<=80&&Number.isFinite(pts)&&Math.abs(pts)<=10000&&Math.abs(pts*10-Math.round(pts*10))<1e-8&&pts!==0){
+            if(!r.saved&&r.type==='score'&&r.memberId&&dateOk&&r.detail&&r.detail.length<=80&&Number.isFinite(pts)&&Math.abs(pts)<=10000&&Math.abs(pts*2-Math.round(pts*2))<1e-8&&pts!==0){
               validScores.push({rowIndex:idx,memberId:r.memberId,date:r.date,reason:r.detail,points:pts,source:r.source||''});
             }
           });
@@ -321,16 +321,16 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
             const hasDup=Boolean(check?.duplicateKind)||possibleDouble;
             const wrongSign=r.type==='score'&&r.direction==='加分'&&Number(r.points)<0;
             const invalidPoints=r.type!=='leave'&&(r.points===''||!Number.isFinite(Number(r.points))||Math.abs(r.points)>10000||
-              Math.abs(r.points*10-Math.round(r.points*10))>1e-8||(r.type==='score'&&Number(r.points)===0));
+              Math.abs(r.points*2-Math.round(r.points*2))>1e-8||(r.type==='score'&&Number(r.points)===0));
             const missing=!r.memberId||!r.date||invalidPoints||wrongSign||(['score','leave'].includes(r.type)&&!r.detail);
             const tone=missing?'err':hasDup?'warn':'ok';
             if(tone==='err')errCount++;else if(tone==='warn')warnCount++;else okCount++;
             const badge=tone==='err'?'需修正':tone==='warn'?'疑似重复':'可导入';
             const ready=tone==='ok'&&r.selected!==false;
-            const errNotice=missing?`<p class="notice danger">${esc((!r.memberId&&r.matchError)||(wrongSign?'加分列出现负值，请核对后手动勾选':r.dateError&&!r.date?'原日期无效或超出学期，请手动更正':'')||(!r.date?'缺少发生日期（可在上方统一补填或手动选择）':!r.detail?'缺少事由说明':'缺少有效分值'))}</p>`:'';
+            const errNotice=missing?`<p class="notice danger">${esc((!r.memberId&&r.matchError)||(wrongSign?'加分列出现负值，请核对后手动勾选':r.dateError&&!r.date?'原日期无效或超出学期，请手动更正':'')||(!r.date?'缺少发生日期（可在上方统一补填或手动选择）':!r.detail?'缺少事由说明':'分值须为0.5的倍数（非零）'))}</p>`:'';
             const warnNotice=possibleDouble?'<p class="notice warn">同一学生同日另有扣分，请核对是否重复。</p>':duplicateNoticeHtml(check,esc);
             const dateFields=recordDateFields('import-row-'+i,r.date,semester,esc,'',{allowBlank:true});
-            return `<fieldset class="card import-row-${tone}" data-row-index="${i}" data-has-dup="${hasDup?'1':'0'}"><legend>第 ${i+1} 行 <span class="import-badge import-badge-${tone}">${badge}</span></legend><p class="muted break">${esc(r.original)}</p>${errNotice}${warnNotice}<label><input type="checkbox" name="include" style="width:auto;min-height:0" ${ready?'checked':''}> ${hasDup?'我已核对，确认仍要导入此条':'导入此条'}</label><div class="form-row"><label>学生<select name="memberId"><option value="">请选择学生</option>${options}</select></label><label>类型<select name="type">${kinds}</select></label></div><div class="form-row">${dateFields}<label>分值<input name="points" type="number" step="0.1" value="${esc(r.points)}" placeholder="加分为正，扣分为负"></label></div><label>事由或时间说明<input name="detail" value="${esc(r.detail)}"></label><small data-result role="status"></small></fieldset>`;
+            return `<fieldset class="card import-row-${tone}" data-row-index="${i}" data-has-dup="${hasDup?'1':'0'}"><legend>第 ${i+1} 行 <span class="import-badge import-badge-${tone}">${badge}</span></legend><p class="muted break">${esc(r.original)}</p>${errNotice}${warnNotice}<label><input type="checkbox" name="include" style="width:auto;min-height:0" ${ready?'checked':''}> ${hasDup?'我已核对，确认仍要导入此条':'导入此条'}</label><div class="form-row"><label>学生<select name="memberId"><option value="">请选择学生</option>${options}</select></label><label>类型<select name="type">${kinds}</select></label></div><div class="form-row">${dateFields}<label>分值<input name="points" type="number" step="0.5" value="${esc(r.points)}" placeholder="加分为正，扣分为负（0.5的倍数）"></label></div><label>事由或时间说明<input name="detail" value="${esc(r.detail)}"></label><small data-result role="status"></small></fieldset>`;
           }).join('');
 
           const modeText=tableInfo?`（已识别为${tableInfo.label}）`:'';
