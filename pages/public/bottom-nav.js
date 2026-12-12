@@ -64,7 +64,7 @@ export function bindNavigation(root,go,signal,previous){
     const b=event.target.closest('button[data-nav]');
     if(!b){close();return;}
     if(b===toggle){
-      if(!menu.hidden){close(true);return;}
+      if(!menu.hidden){close(false);return;}
       menu.hidden=shade.hidden=false;
       toggle.setAttribute('aria-expanded','true');
       menu.querySelector('button').focus({preventScroll:true});
