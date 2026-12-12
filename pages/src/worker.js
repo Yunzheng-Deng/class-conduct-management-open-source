@@ -78,6 +78,9 @@ function freeReason(db,user,name,points){
   const reason={id:uuid(),reason_code:'free_'+uuid().replaceAll('-',''),name,score_tenths:Math.round(points*10)};
   return {reason,statement:stmt(db,'INSERT INTO reason_versions VALUES (?,?,?,?,?,?,?,?)',[reason.id,reason.reason_code,1,name,reason.score_tenths,1,user.id,now()])};
 }
+function optionalExplanation(value, fallback) {
+  return value !== undefined && String(value).trim() ? clean(value, '操作原因', 500) : fallback;
+}
 function sourceNote(value){if(value===undefined)return '';if(typeof value!=='string'||value.length>1000)fail(400,'来源说明不能超过1000字');return value.trim();}
 function audit(db, user, entity, id, action, before, after, reason, student = null, semester = null, operatedAt = now()) {
   return stmt(db, 'INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
@@ -379,7 +382,7 @@ async function prepareChangeRecord(db, user, id, data, selected) {
   const occurredOn = op === 'update' ? recordDate(data.date) : old.occurred_on;
   scoreDate(sem,occurredOn);
   const source = op === 'update' && data.source!==undefined ? sourceNote(data.source) : old.source_note;
-  const explanation = clean(data.explanation, '操作原因', 500);
+  const explanation = optionalExplanation(data.explanation, { update: '修改记录', void: '作废记录', restore: '恢复记录' }[op]);
   const guards = op==='void' ? [] : [await checkScoreDuplicates(db,[old.semester_student_id],reason,occurredOn,id,data,Boolean(selected))];
   const t = now();
   const original=op==='update'&&(reason.name!==old.reason_name||reason.score_tenths!==old.score_tenths||occurredOn!==old.occurred_on||source!==old.source_note)?'':old.original_text;
@@ -397,7 +400,7 @@ async function prepareChangeRecord(db, user, id, data, selected) {
 
 async function batchVoidRecords(db, user, data) {
   staff(user);
-  const explanation = clean(data.explanation, '操作原因', 500);
+  const explanation = optionalExplanation(data.explanation, '批量作废记录');
   if (!Array.isArray(data.items) || !data.items.length || data.items.length > 100) fail(400, '请选择 1 至 100 条记录进行批量作废');
   const versions = new Map();
   for (const item of data.items) {
@@ -605,7 +608,7 @@ async function batchImportRecords(db, user, data) {
 }
 async function undoBatchImport(db, user, batchId, data) {
   admin(user);
-  const explanation = data ? clean(data.explanation, '撤销原因', 500) : null;
+  const explanation = data ? optionalExplanation(data.explanation, '整批撤销导入') : null;
   const batch = await first(db, "SELECT * FROM audit_logs WHERE entity_type='score_batch_import' AND entity_id=?", [batchId]);
   if (!batch) fail(404, '批量导入记录不存在');
   const sem = await current(db, batch.semester_id); writeSemester(sem);

@@ -64,12 +64,11 @@ export function createAttendancePage({state,api,$,$$,esc,heading,notice,selected
     return `<div class="actions record-actions">${row.status==='valid'?`<button type="button" data-attendance-action="update" data-id="${esc(row.id)}">修改</button><button type="button" class="danger void-action" data-attendance-action="void" data-id="${esc(row.id)}">作废</button>`:isAdmin()?`<button type="button" data-attendance-action="restore" data-id="${esc(row.id)}">恢复</button>`:''}</div>`;
   }
   function revise(row,action){
-    if(action==='void'&&!confirm('确定要作废这条考勤记录吗？'))return;
     const title={update:'修改考勤',void:'作废考勤',restore:'恢复考勤'}[action];
-    openDialog(`<div class="attendance-dialog"><h2>${title}</h2><p class="muted">${esc(row.name)} · ${esc(row.student_no)}</p><form id="attendance-revise-form">${action==='update'?fields(row,'attendance-edit'):notice(`${row.occurred_on} · ${attendanceKinds[row.kind]} · ${attendancePeriods(row.periods)}\n${action==='void'?'作废后保留记录和历史，不再计入有效考勤。'+(row.kind==='leave'?'':'关联扣分同时撤销。'):'恢复后重新计入有效考勤。'+(row.kind==='leave'?'':'关联扣分同时恢复。')}`)}<label for="attendance-explanation">操作原因</label><textarea id="attendance-explanation" name="explanation" required maxlength="500" placeholder="请说明本次${title.slice(0,2)}的原因"></textarea><div class="form-footer"><button type="button" id="attendance-cancel">取消</button><button type="submit" class="${action==='void'?'danger':'primary'}">确认${title}</button></div></form></div>`);
+    openDialog(`<div class="attendance-dialog"><h2>${title}</h2><p class="muted">${esc(row.name)} · ${esc(row.student_no)}</p><form id="attendance-revise-form">${action==='update'?fields(row,'attendance-edit'):notice(`${row.occurred_on} · ${attendanceKinds[row.kind]} · ${attendancePeriods(row.periods)}\n${action==='void'?'作废后保留记录和历史，不再计入有效考勤。'+(row.kind==='leave'?'':'关联扣分同时撤销。'):'恢复后重新计入有效考勤。'+(row.kind==='leave'?'':'关联扣分同时恢复。')}`)}<div class="form-footer"><button type="button" id="attendance-cancel">取消</button><button type="submit" class="${action==='void'?'danger':'primary'}">确认${title}</button></div></form></div>`);
     const form=$('#attendance-revise-form');if(action==='update')bindFields(form,'attendance-edit');$('#attendance-cancel').onclick=closeDialog;
     form.onsubmit=e=>{e.preventDefault();busy($('button[type="submit"]',form),async()=>{
-      const data=action==='update'?values(form):{};const result=await withOverlap(confirmDuplicate=>api('/attendance/'+row.id,{...data,action,version:row.version,explanation:new FormData(form).get('explanation'),confirmDuplicate}));
+      const data=action==='update'?values(form):{};const result=await withOverlap(confirmDuplicate=>api('/attendance/'+row.id,{...data,action,version:row.version,confirmDuplicate}));
       if(result){closeDialog();await render();toast(`${title}已保存，操作历史已记录`);}
     });};
   }
