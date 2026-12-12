@@ -239,10 +239,34 @@ async function records(db, user, params, selected, studentIds) {
   const count=countResult.results[0],rows=rowsResult.results;
   return { rows:user.role==='student'?rows.map(r=>Object.fromEntries(['id','student_id','student_no','name','semester_id','occurred_on','reason_name','score_tenths','status','original_text'].map(k=>[k,r[k]]))):rows, page, count: count.n, semester: sem };
 }
-async function duplicateRows(db, members, reason, occurredOn, excluded = '',reasonName='') {
-  return all(db, `SELECT r.id,r.semester_student_id,r.source_note,r.score_tenths,r.occurred_on,m.name_snapshot AS name
-    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE r.semester_student_id IN (${members.map(() => '?').join(',')})
-    AND (r.reason_code=? OR v.name=?) AND r.occurred_on=? AND r.status='valid' AND r.id!=?`, [...members, reason,reasonName, occurredOn, excluded]);
+export function normalizeReasonName(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '')
+    .replace(/[，、。；：！？（）【】《》“”‘’]/g, c => ({
+      '，': ',', '、': ',', '。': '.', '；': ';', '：': ':',
+      '！': '!', '？': '?', '（': '(', '）': ')', '【': '[', '】': ']',
+      '《': '<', '》': '>', '“': '"', '”': '"', '‘': "'", '’': "'"
+    }[c]))
+    .toLowerCase();
+}
+async function duplicateRows(db, members, reason, occurredOn, excluded = '', reasonName = '') {
+  const rows = await all(db, `SELECT r.id,r.semester_student_id,r.reason_code,r.source_note,r.score_tenths,r.occurred_on,m.name_snapshot AS name,v.name AS reason_name
+    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
+    WHERE r.semester_student_id IN (${members.map(() => '?').join(',')}) AND r.occurred_on=? AND r.status='valid' AND r.id!=?`,
+    [...members, occurredOn, excluded]);
+  const targetNorm = normalizeReasonName(reasonName);
+  return rows.filter(r => r.reason_code === reason || (targetNorm && normalizeReasonName(r.reason_name) === targetNorm));
+}
+async function crossDateDuplicateRows(db, members, reasonName, scoreTenths, occurredOn, excluded = '') {
+  const targetNorm = normalizeReasonName(reasonName);
+  if (!targetNorm) return [];
+  const rows = await all(db, `SELECT r.id,r.semester_student_id,r.source_note,r.score_tenths,r.occurred_on,m.name_snapshot AS name,v.name AS reason_name
+    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
+    WHERE r.semester_student_id IN (${members.map(() => '?').join(',')}) AND r.occurred_on!=? AND r.score_tenths=? AND r.status='valid' AND r.id!=?
+    ORDER BY r.occurred_on DESC`,
+    [...members, occurredOn, scoreTenths, excluded]);
+  return rows.filter(r => normalizeReasonName(r.reason_name) === targetNorm);
 }
 function scoreReason(db,id){
   return first(db,`SELECT r.*,r.enabled=1 AND r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) AS available
@@ -284,6 +308,8 @@ async function prepareAddRecords(db, user, data, selected) {
   if (validMembers.length !== members.length) fail(400, '所选学生不属于本学期');
   const duplicates = await duplicateRows(db, members, reason.reason_code, occurredOn,'',reason.name);
   if (duplicates.length && data.confirmDuplicate !== true) fail(409, '已有相同事项，是否确认继续写入？', { code: 'DUPLICATE', duplicates });
+  const crossDateDuplicates = await crossDateDuplicateRows(db, members, reason.name, reason.score_tenths, occurredOn);
+  if (crossDateDuplicates.length && data.confirmDuplicate !== true) fail(409, '本学期其他日期已有相同学生、相同事由和分值的记录，是否确认并非重复补录？', { code: 'CROSS_DATE_DUPLICATE', duplicates: crossDateDuplicates });
   const t = now();
   const records=members.map(member=>({id:uuid(),member}));
   const attribution=records.flatMap(({id})=>recordOperator(db,user,'record',id,1,t));
@@ -323,6 +349,8 @@ async function prepareChangeRecord(db, user, id, data, selected) {
   const explanation = clean(data.explanation, '操作原因', 500);
   const duplicates = op === 'void' ? [] : await duplicateRows(db, [old.semester_student_id], reason.reason_code, occurredOn, id,reason.name);
   if (duplicates.length && data.confirmDuplicate !== true) fail(409, '已有相同事项，是否确认继续写入？', { code: 'DUPLICATE', duplicates });
+  const crossDateDuplicates = op === 'void' ? [] : await crossDateDuplicateRows(db, [old.semester_student_id], reason.name, reason.score_tenths, occurredOn, id);
+  if (crossDateDuplicates.length && data.confirmDuplicate !== true) fail(409, '本学期其他日期已有相同学生、相同事由和分值的记录，是否确认并非重复补录？', { code: 'CROSS_DATE_DUPLICATE', duplicates: crossDateDuplicates });
   const t = now();
   const original=op==='update'&&(reason.name!==old.reason_name||reason.score_tenths!==old.score_tenths||occurredOn!==old.occurred_on||source!==old.source_note)?'':old.original_text;
   const status=op==='void'?'void':'valid',version=old.version+1;
@@ -337,6 +365,47 @@ async function prepareChangeRecord(db, user, id, data, selected) {
   return {statements,changes};
 }
 
+async function batchVoidRecords(db, user, data) {
+  staff(user);
+  const explanation = clean(data.explanation, '操作原因', 500);
+  if (!Array.isArray(data.items) || !data.items.length || data.items.length > 100) fail(400, '请选择 1 至 100 条记录进行批量作废');
+  const versions = new Map();
+  for (const item of data.items) {
+    if (!item || typeof item !== 'object') fail(400, '批量作废参数无效');
+    const id = clean(item.id, '记录ID', 80);
+    if (!Number.isInteger(item.version) || item.version < 1) fail(400, '记录版本号无效');
+    if (versions.has(id)) fail(400, '批量作废列表包含重复记录');
+    versions.set(id, item.version);
+  }
+  const ids = [...versions.keys()];
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = ids.slice(i, i + 80);
+    rows.push(...await all(db, `SELECT r.id,r.submission_id,r.semester_student_id,r.score_tenths,r.occurred_on,r.status,r.version,
+      m.semester_id,m.student_id,m.name_snapshot AS name,m.student_no_snapshot AS student_no,v.name AS reason_name
+      FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
+      WHERE r.id IN (${part.map(() => '?').join(',')})`, part));
+  }
+  if (rows.length !== ids.length) fail(404, '部分记录不存在，请刷新后重试');
+  const semesterIds = new Set(rows.map(r => r.semester_id));
+  if (semesterIds.size !== 1) fail(400, '只能批量作废同一学期的记录');
+  const sem = await current(db, [...semesterIds][0]); writeSemester(sem);
+  if (rows.some(r => r.submission_id.startsWith('attendance:'))) fail(409, '所选记录包含考勤同步扣分，请取消勾选并在考勤登记中作废');
+  if (rows.some(r => r.status !== 'valid' || r.version !== versions.get(r.id))) fail(409, '部分记录已被他人更新或已作废，请刷新后重试');
+  const t = now(), batchId = uuid();
+  const studentCount = new Set(rows.map(r => r.student_id)).size;
+  const deltaTenths = rows.reduce((sum, r) => sum - r.score_tenths, 0);
+  const statements = [
+    ...rows.map(r => stmt(db, `UPDATE score_records SET status='void',version=?,updated_by=?,updated_at=?,voided_at=?,operation_reason=? WHERE id=?`,
+      [r.version + 1, user.id, t, t, explanation, r.id])),
+    audit(db, user, 'score_batch_void', batchId, 'void', null, {
+      count: rows.length, studentCount, deltaTenths, ids: rows.map(r => r.id),
+      items: rows.map(r => ({ id: r.id, name: r.name, studentNo: r.student_no, date: r.occurred_on, reason: r.reason_name, scoreTenths: r.score_tenths }))
+    }, explanation, null, sem.id, t)
+  ];
+  await db.batch(statements);
+  return json({ saved: rows.length, batchId, studentCount, deltaTenths });
+}
 async function importRoster(db, user, data) {
   admin(user); const sem = await current(db); writeSemester(sem);
   if (!Array.isArray(data.rows) || data.rows.length < 1 || data.rows.length > 47) fail(400, '每次导入1至47人');
@@ -640,6 +709,7 @@ async function route(request, env, identity) {
     await db.batch(plan.statements);
     return json({saved:plan.changes.length},201);
   }
+  if (path === '/api/records/batch-void' && method === 'POST') return batchVoidRecords(db, user, await body(request));
   if (path.startsWith('/api/records/') && method === 'POST') {
     const plan=await prepareChangeRecord(db,user,path.split('/')[3],await body(request));
     const result=(await db.batch(plan.statements)).at(-1);

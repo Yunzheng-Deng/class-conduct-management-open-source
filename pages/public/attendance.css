@@ -130,3 +130,11 @@
 }
 
 .notice-publication .notice-tile img { width: 100%; height: 240px; aspect-ratio: auto; object-fit: cover; object-position: left top; background: #ffffff; }
+
+.batch-void-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 16px; background: rgba(244,249,246,.72); }
+.batch-void-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.batch-void-bar button { min-height: 36px; padding: 6px 12px; font-size: var(--font-12); white-space: nowrap; }
+.batch-void-pick { display: flex; align-items: center; margin: 2px 0 0; cursor: pointer; flex-shrink: 0; }
+.shell .batch-void-pick input[type="checkbox"], .shell input.batch-void-box[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; margin: 0; accent-color: var(--color-primary); cursor: pointer; }
+.record-card-title { display: flex; align-items: center; gap: 8px; }
+.batch-void-preview { margin: 0 0 14px; padding-left: 18px; max-height: 180px; overflow: auto; font-size: var(--font-13); line-height: 1.8; }
