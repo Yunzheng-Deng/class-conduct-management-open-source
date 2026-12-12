@@ -110,8 +110,7 @@ export function bindReasonPicker(form,prefix,{api,esc,toast,isAdmin,classKey}){
       }
       dialog.innerHTML=`<div class="sheet"><div class="handle"></div>
         <div class="title"><i>${titleIcon}</i><h2>${managing?'管理常用事由':'选择常用事由'}</h2><div class="title-actions">${manageBtn}<button type="button" class="close" aria-label="关闭">${closeIcon}</button></div></div>
-        <div class="reason-body"><div role="alert" class="reason-error"></div>${content}</div></div>
-        <footer><div class="summary">${managing?'修改或删除不影响已有历史记录':'不选也可直接自由填写事由和分值'}</div></footer>`;
+        <div class="reason-body"><div role="alert" class="reason-error"></div>${content}</div></div>`;
 
       const editor=dialog.querySelector('#reason-editor-form');
       if(editor){
