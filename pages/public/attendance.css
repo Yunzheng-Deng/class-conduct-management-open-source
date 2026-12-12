@@ -272,3 +272,38 @@
 #reason-picker .reason-error{color:#a62c33;font-size:14px;margin:8px 0;overflow-wrap:anywhere}
 #reason-picker .reason-manage-main{overflow-wrap:anywhere}
 #reason-picker .reason-manage-ops button{min-height:38px}
+
+/* Use the available screen for the published sheet on landscape phones. */
+@media screen and (orientation:landscape) and (max-height:540px) and (max-width:1100px) {
+  body:has(#notice-back){overflow:hidden}
+  .shell:has(#notice-back) :is(.sidebar,.topbar,.nav-backdrop){display:none}
+  .shell #content:has(#notice-back){
+    position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;
+    padding:env(safe-area-inset-top) max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+    background:#eff6f2;gap:0;
+  }
+  #content:has(#notice-back) .page-head{display:flex;flex-flow:row nowrap;align-items:center;justify-content:space-between;gap:4px;margin:4px 0}
+  #content:has(#notice-back) .page-head>div{display:flex;align-items:center;gap:12px}
+  #content:has(#notice-back) .page-head :is(h1,p){margin:0;font-size:14px}
+  #content #notice-back{width:auto;min-height:38px;padding:4px 14px;font-size:14px}
+  #content:has(#notice-back) .notice-sheet-card{min-height:0;flex:1;display:flex;padding:0;margin:0;border-radius:12px;overflow:hidden}
+  #content:has(#notice-back) .table-wrap{flex:1;min-width:0;overflow:auto;overscroll-behavior:contain;max-height:none}
+  #content:has(#notice-back) .notice-sheet{border-collapse:separate;border-spacing:0;min-width:1310px;font-size:14px}
+  #content:has(#notice-back) .notice-sheet :is(td,th){padding:6px 5px;border-width:0 1px 1px 0;line-height:1.45}
+  #content:has(#notice-back) .notice-sheet thead{position:static}
+  #content:has(#notice-back) .notice-sheet thead tr:last-child th{position:sticky;top:0;z-index:2}
+  #content:has(#notice-back) .notice-sheet tbody th,#content:has(#notice-back) .notice-sheet thead tr:last-child th:first-child{
+    position:sticky;left:0;background:#e2efe7;box-shadow:3px 0 7px #17442f10;z-index:1
+  }
+  #content:has(#notice-back) .notice-sheet thead tr:last-child th:first-child{z-index:3}
+}
+
+/* Class summary sorting and below-base filter */
+.summary-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:15px}
+.summary-toolbar #summary-search{flex:1 1 220px;max-width:330px;margin:0}
+.summary-filter-btn{min-height:42px;padding:0 14px;white-space:nowrap;font-size:14px}
+.summary-filter-btn[aria-pressed="true"]{background:rgba(194,48,48,.11);color:#9c1f1f;border-color:rgba(194,48,48,.34);font-weight:600}
+.summary-table th .sort-btn{display:inline-flex;align-items:center;gap:4px;min-height:0;padding:2px 4px;margin:-2px -4px;border:0;background:transparent;box-shadow:none;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}
+.summary-table th .sort-btn .sort-arrow{font-size:12px;opacity:.48}
+.summary-table th .sort-btn.is-active{color:var(--color-primary,#176148)}
+.summary-table th .sort-btn.is-active .sort-arrow{opacity:1;font-weight:700}
