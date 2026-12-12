@@ -1,5 +1,6 @@
 import {attendanceCountItems} from './attendance-counts.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
+import {attendanceLinkConsistencyGuard} from './consistency.js';
 import {recordDateOrder} from './record-order.js';
 import {attendancePeriodKey,attendanceTimeText} from '../public/attendance-time.js';
 import {createAttendanceScoring} from './attendance-scoring.js';
@@ -55,7 +56,7 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
       periods=JSON.stringify([...new Set(data.periods)].sort((a,b)=>a-b));
     }
     const points=data.kind==='leave'?0:data.deductionPoints;
-    if(typeof points!=='number'||!Number.isFinite(points)||points<0||points>10000||Math.abs(points*10-Math.round(points*10))>1e-8)fail(400,'请填写本次扣分，最多1位小数；不扣分时填写0');
+    if(typeof points!=='number'||!Number.isFinite(points)||points<0||points>10000||Math.abs(points*2-Math.round(points*2))>1e-8)fail(400,'请填写本次扣分（须为0.5的倍数；不扣分时填写0）');
     return {kind:data.kind,occurredOn:date(data.date),periods,reason:data.kind==='leave'?clean(data.reason,'请假原因',300):'',deduction:Math.round(points*10)};
   }
   async function warn(db,members,values,data,excluded=''){
@@ -130,7 +131,7 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
       statements.push(stmt(db,`INSERT INTO attendance_records (id,submission_id,semester_student_id,kind,occurred_on,periods,reason_text,status,version,created_by,created_at,updated_by,updated_at,voided_at,operation_reason,duplicate_confirmed,deduction_tenths) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${dupExpr},?)`,[
         row.id,submission,member,values.kind,values.occurredOn,values.periods,values.reason,'valid',1,user.id,t,user.id,t,null,row.operation_reason,...dupArgs,values.deduction]));
       const score=await syncScore(db,user,row,true);
-      statements.push(...score.statements);
+      statements.push(...score.statements,attendanceLinkConsistencyGuard(db,stmt,row.id));
       changes.push({id:row.id,memberId:member,before:null,after:snapshot(values,'valid',1),scoreId:score.scoreId,deltaTenths:score.deltaTenths});
     }
     return {statements,changes};
@@ -166,7 +167,7 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
       updated_by=?,updated_at=?,voided_at=?,operation_reason=?,duplicate_confirmed=${dupExpr},deduction_tenths=?,original_text=? WHERE id=?`,[
       values.kind,values.occurredOn,values.periods,values.reason,status,old.version+1,user.id,t,data.action==='void'?t:null,operation,...dupArgs,values.deduction,original,id])];
     const score=await syncScore(db,user,{...old,original_text:original,kind:values.kind,occurred_on:values.occurredOn,periods:values.periods,status,updated_at:t,operation_reason:operation,duplicate_confirmed:confirmed,deduction_tenths:values.deduction});
-    statements.push(...score.statements);
+    statements.push(...score.statements,attendanceLinkConsistencyGuard(db,stmt,id));
     const changes=[{id,memberId:old.semester_student_id,before:snapshot(previous,old.status,old.version),
       after:snapshot(values,status,old.version+1),scoreId:score.scoreId,deltaTenths:score.deltaTenths}];
     return {statements,changes,updateIndex:attribution.length};

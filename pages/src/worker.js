@@ -1,4 +1,5 @@
 import {attendanceCountItems} from './attendance-counts.js';
+import {verifyConsistencySnapshot} from './consistency.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
 import {createFeedbackRoutes} from './feedback.js';
 import {canReadDeveloperFeedback,createDeveloperFeedbackRoutes} from './developer-feedback.js';
@@ -74,7 +75,7 @@ function insertMany(db, table, columns, rows) {
 }
 function freeReason(db,user,name,points){
   name=clean(name,'事由',80);
-  if(typeof points!=='number'||!Number.isFinite(points)||points===0||Math.abs(points)>10000||Math.abs(points*10-Math.round(points*10))>1e-8)fail(400,'分值须为非零数字，最多1位小数，绝对值不超过10000');
+  if(typeof points!=='number'||!Number.isFinite(points)||points===0||Math.abs(points)>10000||Math.abs(points*2-Math.round(points*2))>1e-8)fail(400,'分值须为0.5的倍数（非零），绝对值不超过10000');
   const reason={id:uuid(),reason_code:'free_'+uuid().replaceAll('-',''),name,score_tenths:Math.round(points*10)};
   return {reason,statement:stmt(db,'INSERT INTO reason_versions VALUES (?,?,?,?,?,?,?,?)',[reason.id,reason.reason_code,1,name,reason.score_tenths,1,user.id,now()])};
 }
@@ -448,8 +449,8 @@ async function parseBatchImportRows(db, sem, rawRows) {
     scoreDate(sem, occurredOn);
     const reason = clean(raw.reason, `第 ${index + 1} 行事由`, 80);
     const points = Number(raw.points);
-    if (!Number.isFinite(points) || points === 0 || Math.abs(points) > 10000 || Math.abs(points * 10 - Math.round(points * 10)) > 1e-8) {
-      fail(400, `第 ${index + 1} 行分值须为非零数字，最多1位小数，绝对值不超过10000`);
+    if (!Number.isFinite(points) || points === 0 || Math.abs(points) > 10000 || Math.abs(points * 2 - Math.round(points * 2)) > 1e-8) {
+      fail(400, `第 ${index + 1} 行分值须为0.5的倍数（非零），绝对值不超过10000`);
     }
     const source = sourceNote(raw.source);
     return {
@@ -741,7 +742,7 @@ export function validateReasons(rows) {
     const code = clean(r.code, '事由编号', 40), name = clean(r.name, '事由名称', 80);
     if (!/^[a-z][a-z0-9_]*$/.test(code) || codes.has(code) || names.has(name)) fail(400, '事由编号或名称无效、重复');
     codes.add(code); names.add(name);
-    if (typeof r.points !== 'number' || !Number.isFinite(r.points) || r.points === 0 || Math.abs(r.points) > 10000 || Math.abs(r.points * 10 - Math.round(r.points * 10)) > 1e-8) fail(400, '分值须为非零数字，最多1位小数，绝对值不超过10000');
+    if (typeof r.points !== 'number' || !Number.isFinite(r.points) || r.points === 0 || Math.abs(r.points) > 10000 || Math.abs(r.points * 2 - Math.round(r.points * 2)) > 1e-8) fail(400, '分值须为0.5的倍数（非零），绝对值不超过10000');
     if (typeof r.enabled !== 'boolean') fail(400, 'enabled必须为true或false');
     return { code, name, points: r.points, enabled: r.enabled };
   });
@@ -773,8 +774,8 @@ async function saveCommonReason(db,user,data){
   const group=removed?previous.group_type:data.groupType;
   if(!['plus','minus'].includes(group))fail(400,'请选择加分或扣分');
   const points=removed?previous.default_tenths/10:data.points;
-  if(!Number.isFinite(points)||points<0.1||points>10000||Math.abs(points*10-Math.round(points*10))>1e-8)
-    fail(400,'默认分值应为 0.1 至 10000，最多保留一位小数');
+  if(!removed&&(!Number.isFinite(points)||points<0.5||points>10000||Math.abs(points*2-Math.round(points*2))>1e-8))
+    fail(400,'默认分值应为 0.5 至 10000，且为 0.5 的倍数');
   const normalized=normalizeReasonName(name);
   if(!normalized)fail(400,'请填写事由名称');
   if(!removed&&list.results.some(r=>r.id!==id&&r.group_type===group&&normalizeReasonName(r.name)===normalized))
@@ -1047,6 +1048,19 @@ async function route(request, env, identity) {
       stmt(db,"SELECT r.*,m.student_id,v.name AS reason_name FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id",[semester.id]),
       stmt(db,'SELECT c.*,m.student_id FROM attendance_count_imports c JOIN semester_students m ON m.id=c.semester_student_id WHERE m.semester_id=?',[semester.id])
     ]);
+    const summarySnapshot=await summary(db,user,semester.id);
+    const check=verifyConsistencySnapshot({
+      students:snapshot[0].results,
+      attendance:snapshot[1].results,
+      scores:snapshot[2].results,
+      attendanceCounts:snapshot[3].results,
+      summaryRows:summarySnapshot.rows,
+      baseTenths:semester.base_score_tenths
+    });
+    if(!check.ok){
+      console.error('CONSISTENCY_CHECK_FAILED',JSON.stringify({semesterId:semester.id,issues:check.issues.slice(0,10)}));
+      fail(409,'检测到考勤与操行分统计存在不一致，已暂停导出，请管理员核对修订日志',{code:'CONSISTENCY_ERROR',issues:check.issues.slice(0,10)});
+    }
     let bytes;try{bytes=await env.CLASS_REPORT({format:data.format,classNumber:classNumber(user),semester,students:snapshot[0].results,attendance:snapshot[1].results,scores:snapshot[2].results,attendanceCounts:snapshot[3].results});}
     catch(error){fail(503,error.message||'原表导出未完成，请重试');}
     if(user.role==='advisor')await advisorAccess.recordExport(env,user,semester.id);
