@@ -6,7 +6,7 @@
 .dock-shell .brand small{display:block;font-size:12px;color:#59766b}
 .dock-shell .topbar-context{display:flex;flex:1;align-items:center;gap:10px;min-width:0}
 .dock-shell .topbar-account{margin-left:auto}
-.dock-shell .content{width:100%;max-width:none;margin:0;padding:14px var(--gutter) calc(132px + env(safe-area-inset-bottom))}
+.dock-shell .content{width:100%;max-width:none;margin:0;padding:14px var(--gutter) calc(152px + env(safe-area-inset-bottom))}
 .dock-shell [hidden]{display:none!important}
 .dock-shell .bottom-dock,#register-menu{position:fixed;left:50%;transform:translateX(-50%);background:linear-gradient(145deg,rgba(255,255,255,.92),rgba(247,253,248,.76));border:1px solid #fff;box-shadow:0 10px 34px #0f422621,0 1px 4px #10322012,inset 0 1px 3px white;backdrop-filter:blur(26px) saturate(135%);-webkit-backdrop-filter:blur(26px) saturate(135%);z-index:42}
 .dock-shell .bottom-dock{display:grid;grid-template-columns:repeat(var(--slots),minmax(0,1fr));width:min(590px,calc(100% - 24px));height:74px;border-radius:48px;bottom:calc(16px + env(safe-area-inset-bottom))}
@@ -15,6 +15,7 @@
 .dock-shell .bottom-dock button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;position:relative;padding:0;min-width:0;height:100%;background:none;border:0;border-radius:40px;box-shadow:none;color:#405f54;font-weight:500;transform:none}
 .dock-shell .bottom-dock button span{font-size:13px;line-height:18px;white-space:nowrap}
 .dock-shell .bottom-dock button:is(:hover,[aria-current],[data-nav=register]){color:var(--mint);font-weight:700}
+.dock-shell .bottom-dock button:not(:disabled):hover{background:none;border-color:transparent}
 .bottom-dock i,.hub-link i{display:grid;place-items:center}
 .bottom-dock svg,.hub-link svg,.fast-feedback svg{width:22px;height:22px}
 .bottom-dock [data-nav=register] i{width:54px;height:54px;margin-top:-18px;border-radius:50%;background:linear-gradient(145deg,#27ac87,#006949);box-shadow:inset 0 2px 3px #fffc,0 5px 14px #0f654a40;border:1px solid white;color:white}
@@ -36,8 +37,10 @@
 .dock-shell .page-head>button:last-child{margin-left:auto}
 .dock-shell .switch-tabs{display:inline-flex;gap:3px;padding:4px;background:#ffffff80;border-radius:30px;max-width:100%}
 .dock-shell .switch-tabs button,.dock-shell .fast-feedback{width:auto;border:0;border-radius:28px;background:none;box-shadow:none;color:#46655a;min-height:38px;height:auto;padding:8px 18px;font-size:14px}
-.dock-shell .switch-tabs [aria-pressed=true]{background:var(--mint);color:white;box-shadow:0 3px 9px #00674129}
+.dock-shell .switch-tabs button:not(:disabled):hover{background:rgba(255,255,255,.62);color:var(--ink)}
+.dock-shell .switch-tabs button[aria-pressed="true"],.dock-shell .switch-tabs button[aria-pressed="true"]:hover,.dock-shell .switch-tabs button[aria-pressed="true"]:focus-visible{background:var(--mint);color:white;box-shadow:0 3px 9px #00674129}
 .dock-shell .fast-feedback{display:flex;gap:6px;align-items:center;background:var(--glass);color:var(--mint)}
+.dock-shell .fast-feedback:not(:disabled):hover{background:rgba(255,255,255,.92);color:var(--mint)}
 .personal-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.85fr);align-items:stretch}
 .dock-shell .personal-layout .card{margin:0;min-width:0}
 .personal-summary,.personal-stats,.personal-detail{display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -63,7 +66,7 @@
 }
 @media(max-width:767px){
  .dock-shell .topbar{padding-block:14px 0}
- .dock-shell .content{padding-top:18px}
+ .dock-shell .content{padding-top:18px;padding-bottom:calc(156px + env(safe-area-inset-bottom))}
  .personal-layout,.hub-grid{grid-template-columns:minmax(0,1fr);gap:16px}
  .dock-shell .page-head{gap:8px;margin-bottom:16px}
  .dock-shell .page-head h1{font-size:23px}
@@ -86,7 +89,7 @@
 .dock-shell .summary-metrics .metric:first-child{background:linear-gradient(125deg,#12684f,#259779)}
 .dock-shell .summary-metrics .metric:not(:first-child) span{color:#46655a}
 .dock-shell .feedback-history+.feedback-compose{margin-top:24px}
-.dock-shell .content :is(input,button,textarea,select){scroll-margin-bottom:calc(126px + env(safe-area-inset-bottom))}
+.dock-shell .content :is(input,button,textarea,select){scroll-margin-bottom:calc(140px + env(safe-area-inset-bottom))}
 @media(max-width:767px){
  .dock-shell .page-head:has([data-register]) .switch-tabs{order:3;width:100%}
  .dock-shell [data-register]{flex:1}

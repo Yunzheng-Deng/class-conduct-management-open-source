@@ -122,6 +122,7 @@ body::before {
 .shell .notice.warn { background: rgba(248,236,204,.92); color: #704910; }
 .shell .notice.error,.login-page .login-error { background: rgba(250,228,231,.94); color: #9c202e; }
 .shell .badge { background: rgba(216,235,224,.90); color: #14533a; border-radius: 9px; font-weight: 600; }
+.shell .badge.badge-deduct { background: rgba(250,228,231,.94); color: #a62639; }
 .shell .role-admin { background: rgba(242,229,196,.92); color: #664714; }
 .shell .role-cadre { background: rgba(216,230,242,.92); color: #1d496b; }
 .shell .role-student { background: rgba(216,234,224,.92); color: #14533a; }
