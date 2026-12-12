@@ -197,9 +197,13 @@ function roster(db,user,sem) {
 }
 async function summary(db, user, semesterId, selected, studentIds) {
   const sem = selected || await current(db, semesterId);
+  const {results:rows}=await summaryStatement(db,user,sem,studentIds).all();
+  return { semester: sem, rows };
+}
+function summaryStatement(db,user,sem,studentIds){
   const where=['m.semester_id=?'],args=[sem.base_score_tenths,sem.id,sem.id];
   studentFilter(where,args,user,studentIds);
-  const rows = await all(db, `SELECT m.id AS member_id,m.student_id,m.student_no_snapshot AS student_no,m.name_snapshot AS name,
+  return stmt(db, `SELECT m.id AS member_id,m.student_id,m.student_no_snapshot AS student_no,m.name_snapshot AS name,
     COALESCE(SUM(CASE WHEN r.status='valid' AND r.score_tenths>0 THEN r.score_tenths ELSE 0 END),0) AS plus,
     COALESCE(SUM(CASE WHEN r.status='valid' AND r.score_tenths<0 THEN -r.score_tenths ELSE 0 END),0) AS minus,
     ?+COALESCE(SUM(CASE WHEN r.status='valid' THEN r.score_tenths ELSE 0 END),0) AS total,
@@ -219,7 +223,6 @@ async function summary(db, user, semesterId, selected, studentIds) {
     ) a ON a.semester_student_id=m.id
     WHERE ${where.join(' AND ')}
     GROUP BY m.id ORDER BY m.student_no_snapshot COLLATE BINARY`, args);
-  return { semester: sem, rows };
 }
 async function records(db, user, params, selected, studentIds) {
   const sem = selected || await current(db, params.get('semester'));
@@ -1046,15 +1049,16 @@ async function route(request, env, identity) {
       stmt(db,'SELECT student_id,student_no_snapshot AS student_no,name_snapshot AS name FROM semester_students WHERE semester_id=? ORDER BY student_no_snapshot',[semester.id]),
       stmt(db,"SELECT r.*,m.student_id FROM attendance_records r JOIN semester_students m ON m.id=r.semester_student_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id",[semester.id]),
       stmt(db,"SELECT r.*,m.student_id,v.name AS reason_name FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id",[semester.id]),
-      stmt(db,'SELECT c.*,m.student_id FROM attendance_count_imports c JOIN semester_students m ON m.id=c.semester_student_id WHERE m.semester_id=?',[semester.id])
+      stmt(db,'SELECT c.*,m.student_id FROM attendance_count_imports c JOIN semester_students m ON m.id=c.semester_student_id WHERE m.semester_id=?',[semester.id]),
+      // 汇总与导出明细必须在同一事务内读取，避免并发记分造成误报。
+      summaryStatement(db,user,semester)
     ]);
-    const summarySnapshot=await summary(db,user,semester.id);
     const check=verifyConsistencySnapshot({
       students:snapshot[0].results,
       attendance:snapshot[1].results,
       scores:snapshot[2].results,
       attendanceCounts:snapshot[3].results,
-      summaryRows:summarySnapshot.rows,
+      summaryRows:snapshot[4].results,
       baseTenths:semester.base_score_tenths
     });
     if(!check.ok){

@@ -163,3 +163,37 @@ test('数据一致性自动检查：汇总、个人明细、Excel 与 PDF 统计
   assert.equal(dupCheck.ok,false);
   assert.ok(dupCheck.issues.some(i=>i.code==='DUPLICATE_LINKED_SCORE'));
 });
+
+for(const format of ['pdf','xlsx']){
+  test(format+' 导出与班委记分交错时，本次保留旧分数，下次包含新增分数',async t=>{
+    const s=await fixture();t.after(()=>s.close());
+    const env={...s.env,CLASS_REPORT:report=>renderClassReport({...report,classNumber:'10002'})};
+    const call=client(env),admin=await login(call,'A001'),cadre=await login(call,'A002');
+    const students=(await call('/api/summary?semester=Acurrent',{cookie:admin})).value.rows;
+    const index=students.findIndex(r=>r.member_id==='Acurrent-alpha');
+    const before=students[index];
+    const batch=env.DB.batch.bind(env.DB);
+    let inserted=false;
+    env.DB.batch=async statements=>{
+      const result=await batch(statements);
+      // 在导出查询返回之后、应用层校验之前插入一笔，稳定复现并发窗口。
+      if(!inserted&&result[0]?.results?.some(r=>r.student_no===before.student_no)){
+        inserted=true;
+        await call('/api/records',{cookie:cadre,status:201,data:{
+          semesterId:'Acurrent',memberIds:[before.member_id],date:'2026-11-12',
+          reason:'导出期间加分',points:0.5,submissionId:'concurrent-'+format
+        }});
+      }
+      return result;
+    };
+    async function exportedTotal(){
+      const report=await call('/api/class-report',{cookie:admin,data:{semesterId:'Acurrent',format},raw:format==='xlsx'});
+      if(format==='pdf')return report.value.rows.find(r=>r[0]===before.name)[11];
+      const xml=unzipTemplate(report.bytes).find(e=>e.name===map.sheet).data.toString('utf8');
+      return Number(cellValue(xml,'L'+map.rows[index].row));
+    }
+    assert.equal(await exportedTotal(),before.total/10);
+    assert.ok(inserted);
+    assert.equal(await exportedTotal(),before.total/10+0.5);
+  });
+}
