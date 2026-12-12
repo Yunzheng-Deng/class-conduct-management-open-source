@@ -163,3 +163,53 @@
   #import-preview .form-footer { flex-wrap:wrap; }
   #import-preview button { white-space:normal; }
 }
+
+/* Attendance time selection */
+.period-field{position:relative;margin-bottom:16px}
+.period-field input[name=timeText]{padding-right:50px!important}
+.period-field button.period-toggle{position:absolute;right:1px;top:1px;bottom:1px;width:46px;min-height:0;padding:0;background:transparent;border:0;box-shadow:none;color:#257156;display:grid;place-items:center}
+.period-toggle:after{content:'';position:absolute;left:0;height:20px;border-left:1px solid #d8e8df}
+.period-toggle svg,#period-picker svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#period-picker{position:fixed;inset:auto;margin:0;width:425px;max-width:100%;border:1px solid #fff;background:linear-gradient(150deg,#fffffffa,#f6fcf9f7 65%,#eaf5eff5);backdrop-filter:blur(26px);color:#183c32;border-radius:26px;box-shadow:0 22px 60px #173f3229,0 3px 10px #27483912;padding:0;overflow:auto;overscroll-behavior:contain;max-height:95vh;max-height:95dvh}
+#period-picker::backdrop{background:#17392e18;backdrop-filter:none}
+#period-picker .sheet{padding:21px 21px 0}
+#period-picker :is(.title,.summary,.controls,.period){display:flex;align-items:center;gap:10px}
+#period-picker .title{margin-bottom:18px}
+#period-picker h2{font-size:20px;margin:0}
+#period-picker :is(.title i,.close){display:grid;place-items:center;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;background:#e2f3eb;color:#217453;border:none}
+#period-picker .close{position:static;margin-left:auto;background:#eaf0ed;color:#526b60;box-shadow:none}
+#period-picker .close svg{width:17px}
+#period-picker .choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#period-picker button:not(.close){font-size:15px;font-weight:500;border-radius:15px;min-height:45px;min-width:0;padding:0 2px;background:#ffffffbd;border:1px solid #dae7e0;box-shadow:0 2px 4px #234d3910,inset 0 1px 1px white;transition:.15s;color:inherit;white-space:nowrap}
+#period-picker .period{margin:21px 0 10px;font-size:14px;font-weight:600;gap:7px}
+#period-picker .period svg{width:18px;color:#348164}
+#period-picker .period:after{content:'';height:1px;flex:1;background:#dae7df}
+#period-picker small{order:1;font-size:12px;color:#627d72;font-weight:400}
+#period-picker .group{display:grid;grid-template-columns:1.13fr 1fr 1fr;gap:7px;margin:9px 0}
+#period-picker .group .pair{font-size:14px;background:#eaf3eeab;color:#426457;box-shadow:none;border-color:transparent}
+#period-picker button[aria-pressed=true]:not(.close){background:linear-gradient(155deg,#e1f7ec,#ccebdc);color:#106348;border-color:#85c3a6;box-shadow:inset 0 1px 1px #fff,0 2px 6px #35845e14;font-weight:650}
+#period-picker .group button:not(.pair)[aria-pressed=true]:before{content:'✓';margin-right:4px;font-size:13px}
+#period-picker .group .pair[aria-pressed=mixed]{color:#197857;border:1px dashed #8ebaa7}
+#period-picker footer{position:sticky;bottom:0;padding:16px 21px calc(19px + env(safe-area-inset-bottom));margin-top:20px;border-top:1px solid #dbe8e0;background:#f8fcfaf2;backdrop-filter:blur(20px)}
+#period-picker .summary{font-size:14px;color:#657f73;margin:0 0 14px;align-items:baseline}
+#period-picker b{color:#145e45;font-size:16px;margin-left:auto;text-align:right;overflow-wrap:anywhere;max-width:77%;max-height:18dvh;overflow:auto}
+#period-picker .controls button:first-child{width:29%}
+#period-picker .controls button.ok{flex:1;border:1px solid #20684f;color:white;font-weight:600;background:linear-gradient(160deg,#388867,#176148);box-shadow:0 5px 12px #215f4926,inset 0 1px 1px #ffffff66}
+#period-picker button:active{transform:scale(.97)}
+@media(max-width:768px){
+  #period-picker{width:100%;bottom:0;left:0;border-radius:30px 30px 0 0;border-bottom:none}
+  #period-picker::backdrop{background:#122e2552;backdrop-filter:blur(2px)}
+  #period-picker .sheet{padding:0 18px}
+  #period-picker .handle{width:39px;height:5px;border-radius:5px;background:#c6d5cd;margin:9px auto 16px}
+  #period-picker footer{padding-inline:18px}
+  #period-picker .group button,#period-picker .controls button{min-height:48px}
+}
+@media(max-width:365px){
+  #period-picker .sheet,#period-picker footer{padding-inline:12px}
+  #period-picker .group button:not(.close){font-size:14px}
+}
+@media(max-height:450px){#period-picker footer{position:static}}
+@media(prefers-reduced-motion:no-preference){
+  #period-picker[open]{animation:period-in .18s ease-out}
+  @keyframes period-in{from{opacity:0;transform:translateY(12px)}}
+}
