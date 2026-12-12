@@ -164,3 +164,39 @@ test('并发导入：事务内发现新记录后，重新确认才能保存跨�
   await call('/api/records',{cookie:admin,status:201,data:{...dec,confirmDuplicate:true,duplicateReview:second.value.duplicateReview}});
   assert.equal(db.sqlite.prepare('SELECT SUM(score_tenths) total FROM score_records').get().total,60);
 });
+
+test('修改、作废与批量作废可不填操作原因，后端自动补齐默认审计说明',async t=>{
+  const s=await fixture();t.after(()=>s.close());
+  const call=client(s.env),admin=await login(call,'A001');
+  await call('/api/records',{cookie:admin,status:201,data:{
+    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务',points:2,date:'2026-11-10',submissionId:'no-exp-1'
+  }});
+  await call('/api/records',{cookie:admin,status:201,data:{
+    semesterId:'Acurrent',memberIds:['Acurrent-beta'],reason:'卫生值日',points:1,date:'2026-11-11',submissionId:'no-exp-2'
+  }});
+  const list=(await call('/api/records?semester=Acurrent',{cookie:admin})).value.rows;
+  const r1=list.find(r=>r.reason_name==='志愿服务'),r2=list.find(r=>r.reason_name==='卫生值日');
+
+  // 操行分修改与作废不传 explanation
+  await call('/api/records/'+r1.id,{cookie:admin,data:{action:'update',version:r1.version,reason:'志愿服务（校级）',points:2.5,date:'2026-11-10'}});
+  await call('/api/records/'+r1.id,{cookie:admin,data:{action:'void',version:r1.version+1}});
+  // 批量作废不传 explanation
+  await call('/api/records/batch-void',{cookie:admin,data:{items:[{id:r2.id,version:r2.version}]}});
+
+  // 考勤修改与作废不传 explanation
+  await call('/api/attendance',{cookie:admin,status:201,data:{
+    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],kind:'late',date:'2026-11-12',timeText:'上午',deductionPoints:1,submissionId:'no-exp-att-1'
+  }});
+  const att=(await call('/api/attendance?semester=Acurrent',{cookie:admin})).value.rows[0];
+  await call('/api/attendance/'+att.id,{cookie:admin,data:{
+    action:'update',version:att.version,kind:'late',date:'2026-11-12',timeText:'下午',deductionPoints:1
+  }});
+  await call('/api/attendance/'+att.id,{cookie:admin,data:{action:'void',version:att.version+1}});
+
+  const reasons=s.env.DB.sqlite.prepare("SELECT operation_reason FROM audit_logs WHERE action IN ('update','void')").all().map(x=>x.operation_reason);
+  assert.ok(reasons.includes('修改记录'));
+  assert.ok(reasons.includes('作废记录'));
+  assert.ok(reasons.includes('批量作废记录'));
+  assert.ok(reasons.includes('修改考勤'));
+  assert.ok(reasons.includes('作废考勤'));
+});

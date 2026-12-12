@@ -151,7 +151,7 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     const previous={kind:old.kind,occurredOn:old.occurred_on,periods:old.periods,reason:old.reason_text,deduction:old.deduction_tenths};
     const values=data.action==='update'?fields(data):previous;
     if(!isDateLabel(values.occurredOn)&&(values.occurredOn<sem.start_date||values.occurredOn>sem.end_date))fail(400,'考勤日期必须在所选学期范围内');
-    const explanation=clean(data.explanation,'操作原因',500);
+    const explanation=data.explanation!==undefined&&String(data.explanation).trim()?clean(data.explanation,'操作原因',500):({update:'修改考勤',void:'作废考勤',restore:'恢复考勤'}[data.action]);
     if(data.action!=='void')await warn(db,[old.semester_student_id],values,data,id);
     const t=new Date().toISOString(),confirmed=data.confirmDuplicate===true?1:0;
     const status=data.action==='void'?'void':'valid',operation=explanation+(confirmed?'；已确认重复录入':'');
