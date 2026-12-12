@@ -99,7 +99,7 @@ export function identifyImportRows(text,members,semester){
   });
 }
 
-export function openDocumentImport({members,semester,api,openDialog,esc,active,onSaved}){
+export function openDocumentImport({members,semester,api,openDialog,esc,withDuplicate,active,onSaved}){
   openDialog('<h2>导入文档</h2><label>选择文件（Excel、Word、TXT、CSV、TSV）<input id="import-file" type="file" accept=".xlsx,.docx,.txt,.csv,.tsv"></label><label>或粘贴文档文字<textarea id="import-text" rows="5" placeholder="例如：张三 11月12日 下午职业素养课迟到 扣2分"></textarea></label><div class="form-footer"><button id="import-analyze" class="primary">识别并预览</button></div><p id="import-status" role="status"></p><div id="import-preview"></div>');
   const root=document.getElementById('dialog-body'),dialog=root.closest('dialog');
   const find=selector=>root.querySelector(selector);
@@ -152,7 +152,18 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
             const message=r.field.querySelector('[data-result]');
             const data={semesterId:semester.id,memberIds:[r.memberId],date:r.date,submissionId:ids[r.i]};
             try{
-              if(r.type==='score')await api('/records',{...data,reason:r.detail,points:Number(r.rawPoints)});
+              if(r.type==='score'){
+                const result=await withDuplicate((confirmDuplicate,duplicateReview)=>validContext()?api('/records',{
+                  ...data,reason:r.detail,points:Number(r.rawPoints),documentImport:true,confirmDuplicate,duplicateReview
+                }):null);
+                if(result===null){
+                  message.textContent='已跳过疑似重复记录';
+                  r.field.querySelector('[name="include"]').checked=false;
+                  failed++;
+                  status.textContent='本轮成功 '+saved+' 条，未写入 '+failed+' 条。';
+                  continue;
+                }
+              }
               else await api('/attendance',{...data,kind:r.type,reason:r.detail,timeText:r.type==='leave'?'':r.detail,deductionPoints:Math.abs(Number(r.rawPoints))});
               r.field.disabled=true;
               message.textContent='已导入';

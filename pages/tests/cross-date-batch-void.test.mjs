@@ -37,7 +37,7 @@ test('跨日期查重：忽略空格与全半角标点差异提醒历史日期�
 
   // 跨日期 + 空格/半角标点差异 + 同分值 -> 二级 CROSS_DATE_DUPLICATE
   const cross=await call('/api/records',{cookie:admin,status:409,data:{
-    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务 (校级)',points:2,date:'2026-11-12',submissionId:'cd-2'
+    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务 (校级)',points:2,date:'2026-11-12',documentImport:true,submissionId:'cd-2'
   }});
   assert.equal(cross.value.code,'CROSS_DATE_DUPLICATE');
   assert.equal(cross.value.duplicates.length,1);
@@ -45,17 +45,17 @@ test('跨日期查重：忽略空格与全半角标点差异提醒历史日期�
 
   // 确认后可写入
   await call('/api/records',{cookie:admin,status:201,data:{
-    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务 (校级)',points:2,date:'2026-11-12',submissionId:'cd-2',confirmDuplicate:true,duplicateReview:cross.value.duplicateReview
+    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务 (校级)',points:2,date:'2026-11-12',documentImport:true,submissionId:'cd-2',confirmDuplicate:true,duplicateReview:cross.value.duplicateReview
   }});
 
   // 不启用子串包含：志愿服务培训 不应被 志愿服务 误判
   await call('/api/records',{cookie:admin,status:201,data:{
-    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务（校级）培训',points:2,date:'2026-11-13',submissionId:'cd-3'
+    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务（校级）培训',points:2,date:'2026-11-13',documentImport:true,submissionId:'cd-3'
   }});
 
   // 同事由不同分值不触发跨日查重
   await call('/api/records',{cookie:admin,status:201,data:{
-    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务（校级）',points:3,date:'2026-11-14',submissionId:'cd-4'
+    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务（校级）',points:3,date:'2026-11-14',documentImport:true,submissionId:'cd-4'
   }});
 });
 
@@ -115,7 +115,27 @@ test('批量作废：班委/班长可多选单事务作废，拒绝学生与导�
 });
 
 
-test('并发登记：事务内发现新记录后，重新确认才能保存跨月加分',async t=>{
+test('日常多选跨月直接保存，同日并发新增仍须确认且仅显示当日记录',async t=>{
+  const s=await fixture();t.after(()=>s.close());
+  const call=client(s.env),admin=await login(call,'A001'),cadre=await login(call,'A002');
+  const base={semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务',points:2};
+  await call('/api/records',{cookie:admin,status:201,data:{...base,date:'2026-11-12',submissionId:'nov'}});
+  const dec={...base,memberIds:['Acurrent-alpha','Acurrent-beta'],date:'2026-12-12',submissionId:'dec'};
+  await call('/api/records',{cookie:admin,status:201,data:dec});
+  const db=s.env.DB,batch=db.batch.bind(db);
+  const next={...base,date:'2026-12-13',submissionId:'next'};
+  db.batch=async statements=>{
+    db.batch=batch;
+    await call('/api/records',{cookie:cadre,status:201,data:{...next,submissionId:'cadre'}});
+    return batch(statements);
+  };
+  const {value}=await call('/api/records',{cookie:admin,status:409,data:next});
+  assert.equal(value.code,'DUPLICATE');
+  assert.deepEqual(value.duplicates.map(r=>r.occurred_on),['2026-12-13']);
+  await call('/api/records',{cookie:admin,status:201,data:{...next,confirmDuplicate:true,duplicateReview:value.duplicateReview}});
+});
+
+test('并发导入：事务内发现新记录后，重新确认才能保存跨月加分',async t=>{
   const s=await fixture();t.after(()=>s.close());
   const call=client(s.env),admin=await login(call,'A001'),cadre=await login(call,'A002');
   const record={semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务',points:2};
@@ -128,12 +148,12 @@ test('并发登记：事务内发现新记录后，重新确认才能保存跨�
     return batch(statements);
   };
   inject=()=>call('/api/records',{cookie:cadre,status:201,data:{...record,date:'2026-11-12',submissionId:'other-nov'}});
-  const dec={...record,date:'2026-12-12',submissionId:'mine-dec'};
+  const dec={...record,documentImport:true,date:'2026-12-12',submissionId:'mine-dec'};
   const first=await call('/api/records',{cookie:admin,status:409,data:dec});
   assert.equal(first.value.code,'CROSS_DATE_DUPLICATE');
   assert.equal(first.value.duplicates[0].occurred_on,'2026-11-12');
   inject=async()=>{
-    const data={...record,date:'2026-11-20',submissionId:'other-nov-2'};
+    const data={...record,documentImport:true,date:'2026-11-20',submissionId:'other-nov-2'};
     const review=await call('/api/records',{cookie:cadre,status:409,data});
     await call('/api/records',{cookie:cadre,status:201,data:{...data,confirmDuplicate:true,duplicateReview:review.value.duplicateReview}});
   };
