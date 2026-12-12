@@ -250,23 +250,54 @@ export function normalizeReasonName(value) {
     }[c]))
     .toLowerCase();
 }
-async function duplicateRows(db, members, reason, occurredOn, excluded = '', reasonName = '') {
-  const rows = await all(db, `SELECT r.id,r.semester_student_id,r.reason_code,r.source_note,r.score_tenths,r.occurred_on,m.name_snapshot AS name,v.name AS reason_name
-    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
-    WHERE r.semester_student_id IN (${members.map(() => '?').join(',')}) AND r.occurred_on=? AND r.status='valid' AND r.id!=?`,
-    [...members, occurredOn, excluded]);
-  const targetNorm = normalizeReasonName(reasonName);
-  return rows.filter(r => r.reason_code === reason || (targetNorm && normalizeReasonName(r.reason_name) === targetNorm));
+async function checkScoreDuplicates(db, members, reason, date, excluded, data, agent) {
+  const where = "r.semester_student_id IN (SELECT value FROM json_each(?)) AND r.status='valid' AND r.id!=? AND (r.occurred_on=? OR r.score_tenths=?)";
+  const args = [JSON.stringify(members), excluded, date, reason.score_tenths];
+  const candidates = await all(db, `SELECT r.id,r.version,r.reason_code,r.source_note,r.score_tenths,r.occurred_on,
+    m.name_snapshot AS name,v.name AS reason_name
+    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id
+    JOIN reason_versions v ON v.id=r.reason_version_id WHERE ${where} ORDER BY r.occurred_on DESC,r.id`, args);
+  const normalized = normalizeReasonName(reason.name);
+  const sameDay = [], crossDate = [];
+  for (const row of candidates) {
+    const sameName = normalized && normalizeReasonName(row.reason_name) === normalized;
+    if (row.occurred_on === date && (sameName || row.reason_code === reason.reason_code)) sameDay.push(row);
+    if (row.occurred_on !== date && sameName && row.score_tenths === reason.score_tenths) crossDate.push(row);
+  }
+  const matches = [...sameDay,...crossDate];
+  if (matches.length) {
+    const duplicateReview = await digest(JSON.stringify([members.slice().sort(),date,normalized,reason.score_tenths,excluded,matches.map(r=>[r.id,r.version])]));
+    if (data.confirmDuplicate !== true || (!agent && data.duplicateReview !== duplicateReview)) {
+      const message = sameDay.length
+        ? '当天已有相同事项，请核对后确认是否继续。'
+        : '本学期其他日期已有相同事由和分值，请核对后确认是否继续。';
+      fail(409,message,{
+        code:sameDay.length?'DUPLICATE':'CROSS_DATE_DUPLICATE',
+        duplicates:matches,duplicateReview,enteredDate:date
+      });
+    }
+  }
+  // Abort the whole transaction if an unseen candidate appeared after the read.
+  // SQLite raises integer overflow only in the failing branch.
+  return stmt(db,`SELECT abs(CASE WHEN EXISTS (
+    SELECT 1 FROM score_records r WHERE ${where}
+    AND NOT EXISTS (SELECT 1 FROM json_each(?) seen
+      WHERE json_extract(seen.value,'$[0]')=r.id AND json_extract(seen.value,'$[1]')=r.version)
+  ) THEN CAST('-9223372036854775808' AS INTEGER) ELSE 0 END)`,
+  [...args,JSON.stringify(candidates.map(r=>[r.id,r.version]))]);
 }
-async function crossDateDuplicateRows(db, members, reasonName, scoreTenths, occurredOn, excluded = '') {
-  const targetNorm = normalizeReasonName(reasonName);
-  if (!targetNorm) return [];
-  const rows = await all(db, `SELECT r.id,r.semester_student_id,r.source_note,r.score_tenths,r.occurred_on,m.name_snapshot AS name,v.name AS reason_name
-    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
-    WHERE r.semester_student_id IN (${members.map(() => '?').join(',')}) AND r.occurred_on!=? AND r.score_tenths=? AND r.status='valid' AND r.id!=?
-    ORDER BY r.occurred_on DESC`,
-    [...members, occurredOn, scoreTenths, excluded]);
-  return rows.filter(r => normalizeReasonName(r.reason_name) === targetNorm);
+async function saveScorePlan(db, prepare) {
+  for(let attempt=0;attempt<3;attempt++){
+    const plan=await prepare();
+    if(plan.alreadySaved)return plan;
+    try{
+      plan.results=await db.batch(plan.statements);
+      return plan;
+    }catch(error){
+      if(!String(error.message).includes('integer overflow'))throw error;
+    }
+  }
+  fail(409,'记录正在被其他人更新，请重新提交核对。');
 }
 function scoreReason(db,id){
   return first(db,`SELECT r.*,r.enabled=1 AND r.version=(SELECT MAX(version) FROM reason_versions WHERE reason_code=r.reason_code) AS available
@@ -306,21 +337,18 @@ async function prepareAddRecords(db, user, data, selected) {
   if(!manual&&!reason.available)fail(409,'分值标准已更新，请刷新并重新选择事由');
   const validMembers = await all(db, `SELECT id FROM semester_students WHERE semester_id=? AND id IN (${members.map(() => '?').join(',')})`, [sem.id, ...members]);
   if (validMembers.length !== members.length) fail(400, '所选学生不属于本学期');
-  const duplicates = await duplicateRows(db, members, reason.reason_code, occurredOn,'',reason.name);
-  if (duplicates.length && data.confirmDuplicate !== true) fail(409, '已有相同事项，是否确认继续写入？', { code: 'DUPLICATE', duplicates });
-  const crossDateDuplicates = await crossDateDuplicateRows(db, members, reason.name, reason.score_tenths, occurredOn);
-  if (crossDateDuplicates.length && data.confirmDuplicate !== true) fail(409, '本学期其他日期已有相同学生、相同事由和分值的记录，是否确认并非重复补录？', { code: 'CROSS_DATE_DUPLICATE', duplicates: crossDateDuplicates });
+  const guard = await checkScoreDuplicates(db,members,reason,occurredOn,'',data,Boolean(selected));
   const t = now();
   const records=members.map(member=>({id:uuid(),member}));
   const attribution=records.flatMap(({id})=>recordOperator(db,user,'record',id,1,t));
-  const statements=[...(prepared?[prepared.statement]:[]),...attribution,...insertMany(db, 'score_records', [
+  const statements=[...(selected?[]:[guard]),...(prepared?[prepared.statement]:[]),...attribution,...insertMany(db, 'score_records', [
     'id','submission_id','semester_student_id','reason_version_id','reason_code','score_tenths','occurred_on','source_note','status','version',
     'created_by','created_at','updated_by','updated_at','voided_at','operation_reason','duplicate_confirmed'
   ], records.map(({id,member}) => [id, submission, member, reason.id, reason.reason_code, reason.score_tenths, occurredOn, source, 'valid', 1,
     user.id, t, user.id, t, null, data.confirmDuplicate === true ? '新增记录；已确认重复录入' : '新增记录', data.confirmDuplicate === true ? 1 : 0]))];
   const changes=records.map(({id,member})=>({id,memberId:member,before:null,
     after:scoreSnapshot(occurredOn,reason.name,reason.score_tenths,source,'valid',1),deltaTenths:reason.score_tenths}));
-  return {statements,changes};
+  return {statements,changes,guards:selected?[guard]:[]};
 }
 async function prepareChangeRecord(db, user, id, data, selected) {
   user=await recordEditor(db,user,data,staff,fail);
@@ -347,14 +375,11 @@ async function prepareChangeRecord(db, user, id, data, selected) {
   scoreDate(sem,occurredOn);
   const source = op === 'update' && data.source!==undefined ? sourceNote(data.source) : old.source_note;
   const explanation = clean(data.explanation, '操作原因', 500);
-  const duplicates = op === 'void' ? [] : await duplicateRows(db, [old.semester_student_id], reason.reason_code, occurredOn, id,reason.name);
-  if (duplicates.length && data.confirmDuplicate !== true) fail(409, '已有相同事项，是否确认继续写入？', { code: 'DUPLICATE', duplicates });
-  const crossDateDuplicates = op === 'void' ? [] : await crossDateDuplicateRows(db, [old.semester_student_id], reason.name, reason.score_tenths, occurredOn, id);
-  if (crossDateDuplicates.length && data.confirmDuplicate !== true) fail(409, '本学期其他日期已有相同学生、相同事由和分值的记录，是否确认并非重复补录？', { code: 'CROSS_DATE_DUPLICATE', duplicates: crossDateDuplicates });
+  const guards = op==='void' ? [] : [await checkScoreDuplicates(db,[old.semester_student_id],reason,occurredOn,id,data,Boolean(selected))];
   const t = now();
   const original=op==='update'&&(reason.name!==old.reason_name||reason.score_tenths!==old.score_tenths||occurredOn!==old.occurred_on||source!==old.source_note)?'':old.original_text;
   const status=op==='void'?'void':'valid',version=old.version+1;
-  const statements=[...recordOperator(db,user,'record',id,version,t),...(prepared?[prepared.statement]:[]),stmt(db, `UPDATE score_records SET reason_version_id=?,reason_code=?,score_tenths=?,occurred_on=?,source_note=?,status=?,version=?,
+  const statements=[...(selected?[]:guards),...recordOperator(db,user,'record',id,version,t),...(prepared?[prepared.statement]:[]),stmt(db, `UPDATE score_records SET reason_version_id=?,reason_code=?,score_tenths=?,occurred_on=?,source_note=?,status=?,version=?,
     updated_by=?,updated_at=?,voided_at=?,operation_reason=?,duplicate_confirmed=?,original_text=? WHERE id=?`, [reason.id, reason.reason_code, reason.score_tenths,
     occurredOn, source, status,version, user.id, t, op === 'void' ? t : null,
     explanation + (data.confirmDuplicate === true ? '；已确认重复录入' : ''), data.confirmDuplicate === true ? 1 : 0,original, id])];
@@ -362,7 +387,7 @@ async function prepareChangeRecord(db, user, id, data, selected) {
     before:scoreSnapshot(old.occurred_on,old.reason_name,old.score_tenths,old.source_note,old.status,old.version),
     after:scoreSnapshot(occurredOn,reason.name,reason.score_tenths,source,status,version),
     deltaTenths:(status==='valid'?reason.score_tenths:0)-(old.status==='valid'?old.score_tenths:0)}];
-  return {statements,changes};
+  return {statements,changes,guards:selected?guards:[]};
 }
 
 async function batchVoidRecords(db, user, data) {
@@ -548,13 +573,37 @@ async function semesterAction(db, user, data) {
   ]);
   return json({ saved: true, semesterId: id });
 }
+async function batchVoidLogDetails(db,user,batchId) {
+  admin(user);
+  const batch=await first(db,"SELECT * FROM audit_logs WHERE entity_type='score_batch_void' AND entity_id=?",[batchId]);
+  if(!batch)fail(404,'批量作废日志不存在');
+  const rows=await all(db,`SELECT a.*, r.status='void' AND r.version=json_extract(a.after_data,'$.version')
+    AND substr(r.submission_id,1,11)!='attendance:' AS can_restore
+    FROM json_each(?,'$.ids') item
+    JOIN audit_logs a ON a.entity_type='record' AND a.entity_id=item.value AND a.action='void'
+    LEFT JOIN score_records r ON r.id=a.entity_id
+    WHERE a.operated_at=? AND a.operator_id=? AND a.operation_reason=? AND a.semester_id=?
+    ORDER BY item.key`,[batch.after_data,batch.operated_at,batch.operator_id,batch.operation_reason,batch.semester_id]);
+  return json({rows});
+}
+
 async function logs(db, user, params) {
   admin(user); const wheres = [], args = [];
   for (const [key, column] of [['operator','operator_id'],['student','student_id'],['semester','semester_id']]) {
-    if (params.get(key)) { wheres.push(key==='semester'?'(semester_id=? OR semester_id IS NULL)':column+'=?'); args.push(params.get(key)); }
+    if (params.get(key)) { wheres.push(key==='student'&&params.get('groupBatches')==='1'?'(student_id=? OR id IN (SELECT batch_log_id FROM batch_void_children WHERE student_id=?))':key==='semester'?'(semester_id=? OR semester_id IS NULL)':column+'=?'); args.push(params.get(key)); if(key==='student'&&params.get('groupBatches')==='1')args.push(params.get(key)); }
   }
   if (params.get('from')) { wheres.push('operated_at>=?'); args.push(date(params.get('from')) + 'T00:00:00+08:00'); args[args.length-1] = new Date(args.at(-1)).toISOString(); }
   if (params.get('to')) { const end = new Date(date(params.get('to')) + 'T00:00:00+08:00'); end.setUTCDate(end.getUTCDate()+1); wheres.push('operated_at<?'); args.push(end.toISOString()); }
+  const grouped = params.get('groupBatches')==='1';
+  const grouping = grouped ? `WITH batch_void_children AS (
+    SELECT a.id, b.id AS batch_log_id, a.student_id FROM audit_logs b
+    JOIN json_each(b.after_data,'$.ids') item
+    JOIN audit_logs a ON a.entity_type='record' AND a.entity_id=item.value AND a.action='void'
+      AND a.operated_at=b.operated_at AND a.operator_id=b.operator_id
+      AND a.operation_reason=b.operation_reason AND a.semester_id=b.semester_id
+    WHERE b.entity_type='score_batch_void'
+  ) ` : '';
+  if(grouped)wheres.push('id NOT IN (SELECT id FROM batch_void_children)');
   const where = wheres.length ? ' WHERE ' + wheres.join(' AND ') : '';
   const page = Math.max(1, Math.min(100000, Number(params.get('page')) || 1));
   const logSource=`(SELECT id,entity_type,entity_id,semester_id,student_id,action,before_data,after_data,
@@ -568,8 +617,8 @@ async function logs(db, user, params) {
       student_id,'role' AS action,before_data,after_data,advisor_id AS operator_id,
       advisor_name AS operator_name_snapshot,operation_reason,operated_at,id AS request_id
     FROM cadre_management_logs) AS audit_logs`;
-  const count = await first(db, 'SELECT COUNT(*) AS n FROM '+logSource + where, args);
-  const rows = await all(db, `SELECT audit_logs.*,
+  const count = await first(db, grouping+'SELECT COUNT(*) AS n FROM '+logSource + where, args);
+  const rows = await all(db, grouping+`SELECT audit_logs.*,
     CASE WHEN action='void' AND json_valid(after_data) THEN CASE
       WHEN entity_type='attendance' THEN EXISTS (
         SELECT 1 FROM attendance_records r WHERE r.id=audit_logs.entity_id
@@ -704,15 +753,16 @@ async function route(request, env, identity) {
   if (path === '/api/summary' && method === 'GET') return json(await summary(db, user, url.searchParams.get('semester')));
   if (path === '/api/records' && method === 'GET') return json(await records(db, user, url.searchParams));
   if (path === '/api/records' && method === 'POST') {
-    const plan=await prepareAddRecords(db,user,await body(request));
+    const data=await body(request);
+    const plan=await saveScorePlan(db,()=>prepareAddRecords(db,user,data));
     if(plan.alreadySaved)return json({saved:plan.alreadySaved,alreadySaved:true});
-    await db.batch(plan.statements);
     return json({saved:plan.changes.length},201);
   }
   if (path === '/api/records/batch-void' && method === 'POST') return batchVoidRecords(db, user, await body(request));
   if (path.startsWith('/api/records/') && method === 'POST') {
-    const plan=await prepareChangeRecord(db,user,path.split('/')[3],await body(request));
-    const result=(await db.batch(plan.statements)).at(-1);
+    const data=await body(request);
+    const plan=await saveScorePlan(db,()=>prepareChangeRecord(db,user,path.split('/')[3],data));
+    const result=plan.results.at(-1);
     if(!result.meta.changes)fail(409,'记录已被他人更新，请刷新后重试');
     return json({saved:true});
   }
@@ -724,6 +774,7 @@ async function route(request, env, identity) {
   if (path === '/api/reasons' && method === 'POST') return publishReasons(db, user, await body(request));
   if (path === '/api/reasons/item' && method === 'POST') return saveReason(db, user, await body(request));
   if (path === '/api/semesters' && method === 'POST') return semesterAction(db, user, await body(request));
+  if (path.startsWith('/api/logs/batch-void/') && method==='GET') return batchVoidLogDetails(db,user,clean(path.split('/')[4],'批次编号',80));
   if (path === '/api/logs' && method === 'GET') return json(await logs(db, user, url.searchParams));
   if (path === '/api/export-log' && method === 'POST') {
     admin(user); const data = await body(request);
@@ -778,6 +829,7 @@ export default {
           ["free tier daily row write limit",503,'云端数据库今日免费写入额度已用完，每天北京时间08:00重置，请稍后再试。',{code:'D1_WRITE_LIMIT'}],
           ['STALE_CADRE',409,'班干职位已被更新，请刷新后重新设置',{}],
           ['STALE_ATTENDANCE',409,'考勤已被他人修改，请刷新后重试',{}],
+          ['integer overflow',409,'记分记录已变化，请重新预览或提交核对',{}],
           ['STALE_RECORD',409,'记录已被他人修改，请刷新后重试',{}],
           ['ATTENDANCE_DUPLICATE',409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE'}],
           ['attendance_records.duplicate_confirmed',409,'同一学生当天已有相同类型和时间说明的考勤，请核对是否继续。',{code:'ATTENDANCE_DUPLICATE'}],

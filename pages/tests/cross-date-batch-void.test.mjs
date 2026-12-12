@@ -45,7 +45,7 @@ test('跨日期查重：忽略空格与全半角标点差异提醒历史日期�
 
   // 确认后可写入
   await call('/api/records',{cookie:admin,status:201,data:{
-    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务 (校级)',points:2,date:'2026-11-12',submissionId:'cd-2',confirmDuplicate:true
+    semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务 (校级)',points:2,date:'2026-11-12',submissionId:'cd-2',confirmDuplicate:true,duplicateReview:cross.value.duplicateReview
   }});
 
   // 不启用子串包含：志愿服务培训 不应被 志愿服务 误判
@@ -100,4 +100,47 @@ test('批量作废：班委/班长可多选单事务作废，拒绝学生与导�
   assert.equal(res.deltaTenths,-40);
   assert.equal(s.env.DB.sqlite.prepare("SELECT COUNT(*) n FROM score_records WHERE status='void'").get().n,2);
   assert.equal(s.env.DB.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE entity_type='score_batch_void'").get().n,1);
+  const grouped=(await call('/api/logs?semester=Acurrent&groupBatches=1',{cookie:admin})).value;
+  assert.equal(grouped.rows.filter(r=>r.action==='void').length,1);
+  assert.equal(grouped.rows.find(r=>r.action==='void').entity_id,res.batchId);
+  const path='/api/logs/batch-void/'+res.batchId;
+  await call(path,{cookie:cadre,status:403});
+  const details=(await call(path,{cookie:admin})).value.rows;
+  assert.deepEqual(details.map(r=>r.entity_id).sort(),manualRows.map(r=>r.id).sort());
+  assert.ok(details.every(r=>r.can_restore&&JSON.parse(r.before_data).status==='valid'&&JSON.parse(r.after_data).status==='void'));
+  const filtered=(await call('/api/logs?groupBatches=1&student='+manualRows[0].student_id,{cookie:admin})).value;
+  assert.equal(filtered.rows.filter(r=>r.action==='void').length,1);
+  const raw=(await call('/api/logs?semester=Acurrent',{cookie:admin})).value;
+  assert.equal(raw.rows.filter(r=>r.action==='void').length,3);
+});
+
+
+test('并发登记：事务内发现新记录后，重新确认才能保存跨月加分',async t=>{
+  const s=await fixture();t.after(()=>s.close());
+  const call=client(s.env),admin=await login(call,'A001'),cadre=await login(call,'A002');
+  const record={semesterId:'Acurrent',memberIds:['Acurrent-alpha'],reason:'志愿服务',points:2};
+  const db=s.env.DB,batch=db.batch.bind(db);
+  let inject;
+  db.batch=async statements=>{
+    const insert=inject;
+    inject=null;
+    if(insert)await insert();
+    return batch(statements);
+  };
+  inject=()=>call('/api/records',{cookie:cadre,status:201,data:{...record,date:'2026-11-12',submissionId:'other-nov'}});
+  const dec={...record,date:'2026-12-12',submissionId:'mine-dec'};
+  const first=await call('/api/records',{cookie:admin,status:409,data:dec});
+  assert.equal(first.value.code,'CROSS_DATE_DUPLICATE');
+  assert.equal(first.value.duplicates[0].occurred_on,'2026-11-12');
+  inject=async()=>{
+    const data={...record,date:'2026-11-20',submissionId:'other-nov-2'};
+    const review=await call('/api/records',{cookie:cadre,status:409,data});
+    await call('/api/records',{cookie:cadre,status:201,data:{...data,confirmDuplicate:true,duplicateReview:review.value.duplicateReview}});
+  };
+  const second=await call('/api/records',{cookie:admin,status:409,data:{...dec,confirmDuplicate:true,duplicateReview:first.value.duplicateReview}});
+  assert.equal(second.value.duplicates.length,2);
+  assert.notEqual(second.value.duplicateReview,first.value.duplicateReview);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM score_records').get().n,2);
+  await call('/api/records',{cookie:admin,status:201,data:{...dec,confirmDuplicate:true,duplicateReview:second.value.duplicateReview}});
+  assert.equal(db.sqlite.prepare('SELECT SUM(score_tenths) total FROM score_records').get().total,60);
 });

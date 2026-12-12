@@ -218,7 +218,7 @@ export function createAgentRoutes({
     writeSemester(semester);
     const members=new Map((await roster(db,user,semester)).map(member=>[member.member_id,member]));
     const actor=await recordWriter(db,user,staff,fail);
-    const statements=[],changes=[],receiptRows=[],targets=new Set();
+    const statements=[],guards=[],changes=[],receiptRows=[],targets=new Set();
     for(const [index,operation] of data.operations.entries()){
       const row=index+1;
       try{
@@ -252,6 +252,7 @@ export function createAgentRoutes({
           ...(creating?{}:{explanation:operation.explanation.trim()}),confirmDuplicate:operation.confirmDuplicate===true};
         if(editing&&!visible.confirmDuplicate&&changes.some(previous=>duplicate(visible,previous)))fail(409,'本批含重复事项，请核对后重新预览',{code:'BATCH_DUPLICATE'});
         changes.push(visible);
+        guards.push(...(plan.guards||[]));
         statements.push(...plan.statements);
         receiptRows.push({row,type,action,id:change.id,version:change.after.version,
           ...(type==='attendance'?{scoreId:change.scoreId}:{})});
@@ -260,7 +261,7 @@ export function createAgentRoutes({
         throw error;
       }
     }
-    return {changes,statements,receiptRows};
+    return {changes,statements,receiptRows,guards};
   }
 
   async function preview(db,token,user,data){
@@ -333,6 +334,7 @@ export function createAgentRoutes({
             ${extraGuards.join('\n')}
         ))`,[id,JSON.stringify(receipt),id,token.id,user.classNumber,isAdvisor?'advisor':'class',latest.user.id,
           latestFingerprint,...guardArgs]),
+        ...plan.guards,
         ...plan.statements,
         audit(db,actor,'agent_batch',id,'agent_batch',null,{...receipt,operator:{id:latest.user.id,role:latest.user.role,name:latest.user.name}},'接入程序确认写入',null,operations.semesterId),
         stmt(db,'UPDATE agent_previews SET operations=NULL,fingerprint=NULL WHERE id=?',[id])
