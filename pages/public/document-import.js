@@ -1,5 +1,6 @@
 import {noticeHeaders,openWorkbook} from './notice-workbook.js';
 import {isDateLabel,recordDateFields,bindRecordDate} from './record-date.js';
+import {absencePoints,POINTS_PER_LESSON} from './attendance-time.js';
 import {newSubmissionId} from './submission-id.js';
 
 const types={leave:'请假',late:'迟到',absent:'旷课',score:'操行分'};
@@ -320,17 +321,17 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
             const check=checkMap.get(i);
             const hasDup=Boolean(check?.duplicateKind)||possibleDouble;
             const wrongSign=r.type==='score'&&r.direction==='加分'&&Number(r.points)<0;
-            const invalidPoints=r.type!=='leave'&&(r.points===''||!Number.isFinite(Number(r.points))||Math.abs(r.points)>10000||
+            const invalidPoints=r.type==='absent'?absencePoints(Number(r.points)/POINTS_PER_LESSON)===null:r.type!=='leave'&&(r.points===''||!Number.isFinite(Number(r.points))||Math.abs(r.points)>10000||
               Math.abs(r.points*2-Math.round(r.points*2))>1e-8||(r.type==='score'&&Number(r.points)===0));
             const missing=!r.memberId||!r.date||invalidPoints||wrongSign||(['score','leave'].includes(r.type)&&!r.detail);
             const tone=missing?'err':hasDup?'warn':'ok';
             if(tone==='err')errCount++;else if(tone==='warn')warnCount++;else okCount++;
             const badge=tone==='err'?'需修正':tone==='warn'?'疑似重复':'可导入';
             const ready=tone==='ok'&&r.selected!==false;
-            const errNotice=missing?`<p class="notice danger">${esc((!r.memberId&&r.matchError)||(wrongSign?'加分列出现负值，请核对后手动勾选':r.dateError&&!r.date?'原日期无效或超出学期，请手动更正':'')||(!r.date?'缺少发生日期（可在上方统一补填或手动选择）':!r.detail?'缺少事由说明':'分值须为0.5的倍数（非零）'))}</p>`:'';
+            const errNotice=missing?`<p class="notice danger">${esc((!r.memberId&&r.matchError)||(wrongSign?'加分列出现负值，请核对后手动勾选':r.dateError&&!r.date?'原日期无效或超出学期，请手动更正':'')||(!r.date?'缺少发生日期（可在上方统一补填或手动选择）':r.type==='absent'?'请核对旷课小节数，每小节扣2分':!r.detail?'缺少事由说明':'分值须为0.5的倍数（非零）'))}</p>`:'';
             const warnNotice=possibleDouble?'<p class="notice warn">同一学生同日另有扣分，请核对是否重复。</p>':duplicateNoticeHtml(check,esc);
             const dateFields=recordDateFields('import-row-'+i,r.date,semester,esc,'',{allowBlank:true});
-            return `<fieldset class="card import-row-${tone}" data-row-index="${i}" data-has-dup="${hasDup?'1':'0'}"><legend>第 ${i+1} 行 <span class="import-badge import-badge-${tone}">${badge}</span></legend><p class="muted break">${esc(r.original)}</p>${errNotice}${warnNotice}<label><input type="checkbox" name="include" style="width:auto;min-height:0" ${ready?'checked':''}> ${hasDup?'我已核对，确认仍要导入此条':'导入此条'}</label><div class="form-row"><label>学生<select name="memberId"><option value="">请选择学生</option>${options}</select></label><label>类型<select name="type">${kinds}</select></label></div><div class="form-row">${dateFields}<label>分值<input name="points" type="number" step="0.5" value="${esc(r.points)}" placeholder="加分为正，扣分为负（0.5的倍数）"></label></div><label>事由或时间说明<input name="detail" value="${esc(r.detail)}"></label><small data-result role="status"></small></fieldset>`;
+            return `<fieldset class="card import-row-${tone}" data-row-index="${i}" data-has-dup="${hasDup?'1':'0'}"><legend>第 ${i+1} 行 <span class="import-badge import-badge-${tone}">${badge}</span></legend><p class="muted break">${esc(r.original)}</p>${errNotice}${warnNotice}<label><input type="checkbox" name="include" style="width:auto;min-height:0" ${ready?'checked':''}> ${hasDup?'我已核对，确认仍要导入此条':'导入此条'}</label><div class="form-row"><label>学生<select name="memberId"><option value="">请选择学生</option>${options}</select></label><label>类型<select name="type">${kinds}</select></label></div><div class="form-row">${dateFields}<label><span data-unit>分值</span><input name="points" type="number" step="0.5" value="${esc(r.points)}"><small data-cost></small></label></div><label>事由或时间说明<input name="detail" value="${esc(r.detail)}"></label><small data-result role="status"></small></fieldset>`;
           }).join('');
 
           const modeText=tableInfo?`（已识别为${tableInfo.label}）`:'';
@@ -345,9 +346,32 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
           fields.forEach((field,i)=>{
             if(completed.has(i))return;
             bindRecordDate(field);
+            const amount=field.querySelector('[name="points"]'),kind=field.querySelector('[name="type"]');
+            const hint=()=>{
+              const cost=absencePoints(Number(amount.value));
+              field.querySelector('[data-cost]').textContent=kind.value==='absent'?(cost===null?'请填写正整数小节数':'自动扣 '+cost+' 分'):'';
+            };
+            const setUnit=()=>{
+              const absent=kind.value==='absent';
+              field.querySelector('[data-unit]').textContent=absent?'旷课小节数':'分值';
+              amount.step=absent?'1':'0.5';
+              amount.min=absent?'1':'-10000';
+              amount.max=absent?'5000':'10000';
+              amount.placeholder=absent?'每小节扣 2 分':'加分为正，扣分为负（0.5的倍数）';
+              hint();
+            };
+            if(kind.value==='absent'&&amount.value!=='')amount.value=Number(amount.value)/POINTS_PER_LESSON;
+            setUnit();
+            amount.addEventListener('input',hint);
+            let previousKind=kind.value;
+            kind.addEventListener('change',()=>{
+              if(previousKind==='absent'||kind.value==='absent')amount.value='';
+              previousKind=kind.value;
+              setUnit();
+            });
             field.addEventListener('change',event=>{
               if(event.target.name==='include')return;
-              if(currentRecords[i].direction==='扣分'&&event.target.name==='points'&&event.target.value!=='')event.target.value=-Math.abs(Number(event.target.value));
+              if(kind.value==='score'&&currentRecords[i].direction==='扣分'&&event.target.name==='points'&&event.target.value!=='')event.target.value=-Math.abs(Number(event.target.value));
               field.dataset.hasDup='0';
               checkMap.delete(i);
               field.querySelector('[name="include"]').checked=false;
@@ -364,7 +388,7 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
               memberId:get('memberId').value,
               type:get('type').value,
               date:dateInput?dateInput.value.trim():'',
-              points:currentRecords[idx].direction==='扣分'&&get('points').value!==''?-Math.abs(Number(get('points').value)):get('points').value.trim(),
+              points:get('type').value==='absent'&&get('points').value!==''?Number(get('points').value)*POINTS_PER_LESSON:currentRecords[idx].direction==='扣分'&&get('points').value!==''?-Math.abs(Number(get('points').value)):get('points').value.trim(),
               detail:get('detail').value.trim()
             };
           });
@@ -475,7 +499,7 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
                 const message=r.field.querySelector('[data-result]');
                 const data={semesterId:semester.id,memberIds:[r.memberId],date:r.date,submissionId:attIds[r.i]};
                 try{
-                  await api('/attendance',{...data,kind:r.type,reason:r.detail,timeText:r.type==='leave'?'':r.detail,deductionPoints:Math.abs(Number(r.rawPoints))});
+                  await api('/attendance',{...data,kind:r.type,reason:r.detail,timeText:r.type==='leave'?'':r.detail,...(r.type==='absent'?{lessonCount:Number(r.rawPoints)}:{deductionPoints:Math.abs(Number(r.rawPoints))})});
                   preview.dataset.started='1';
                   completed.add(r.i);
                   r.field.disabled=true;

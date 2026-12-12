@@ -1,3 +1,9 @@
+export const POINTS_PER_LESSON=2;
+export function absencePoints(lessons){
+  return Number.isInteger(lessons)&&lessons>0&&lessons<=10000/POINTS_PER_LESSON
+    ? lessons*POINTS_PER_LESSON : null;
+}
+
 // Old entries keep their original numeric arrays; new entries contain one literal description.
 export function attendanceTimeText(value){
   let periods=value;

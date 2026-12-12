@@ -1,7 +1,7 @@
 import {bindPeriodPicker} from './period-picker.js';
 import {newSubmissionId} from './submission-id.js';
 import {recordDateFields,bindRecordDate} from './record-date.js';
-import {attendanceTimeText} from './attendance-time.js';
+import {attendanceTimeText,absencePoints,POINTS_PER_LESSON} from './attendance-time.js';
 export const attendanceKinds={leave:'请假',absent:'旷课',late:'迟到'};
 export const attendanceReason=row=>row.kind==='leave'?`因${row.reason_text}请假`:attendanceKinds[row.kind];
 export const attendancePeriods=attendanceTimeText;
@@ -18,22 +18,31 @@ export function createAttendancePage({state,api,$,$$,esc,heading,notice,selected
     }
   }
   function fields(row={},prefix='attendance'){
-    const sem=selectedSemester();return `<div class="form-row"><div><label for="${prefix}-kind">考勤类型</label><select id="${prefix}-kind" name="kind">${kindOptions(row.kind||'leave')}</select></div><div>${recordDateFields(prefix,row.occurred_on,sem,esc,today())}</div></div><label for="${prefix}-periods">时间／课节说明（选填）</label><div class="period-field"><input id="${prefix}-periods" name="timeText" maxlength="300" value="${esc(attendancePeriods(row.periods))}" placeholder="请选择或直接输入" autocomplete="off"><button type="button" class="period-toggle" aria-label="选择时间与课节" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div><div id="${prefix}-reason-field"><label for="${prefix}-reason">请假原因</label><textarea id="${prefix}-reason" name="reason" required maxlength="300" placeholder="例如：身体不适，只需填写原因">${esc(row.reason_text||'')}</textarea></div><div id="${prefix}-deduction-field"><label for="${prefix}-deduction">本次扣分（每人）</label><input id="${prefix}-deduction" name="deductionPoints" type="number" min="0" max="10000" step="0.5" inputmode="decimal" value="${row.kind&&row.kind!=='leave'?(row.deduction_tenths||0)/10:''}" placeholder="须为0.5的倍数，0表示不扣分"><p class="muted attendance-field-hint">按本条记录填写，不按时间说明换算分值。</p></div><div id="${prefix}-preview" class="attendance-preview" aria-live="polite"></div>`;
+    const count=row.kind==='absent'?row.deduction_tenths/(10*POINTS_PER_LESSON):null;
+    const legacy=row.kind==='absent'&&absencePoints(count)===null;
+    const sem=selectedSemester();return `<div class="form-row"><div><label for="${prefix}-kind">考勤类型</label><select id="${prefix}-kind" name="kind">${kindOptions(row.kind||'leave')}</select></div><div>${recordDateFields(prefix,row.occurred_on,sem,esc,today())}</div></div><label for="${prefix}-periods">时间／课节说明（选填）</label><div class="period-field"><input id="${prefix}-periods" name="timeText" maxlength="300" value="${esc(attendancePeriods(row.periods))}" placeholder="请选择或直接输入" autocomplete="off"><button type="button" class="period-toggle" aria-label="选择时间与课节" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div><div id="${prefix}-reason-field"><label for="${prefix}-reason">请假原因</label><textarea id="${prefix}-reason" name="reason" required maxlength="300" placeholder="例如：身体不适，只需填写原因">${esc(row.reason_text||'')}</textarea></div><div id="${prefix}-lessons-field" hidden><label for="${prefix}-lessons">旷课小节数（每人）</label><input id="${prefix}-lessons" name="lessonCount" type="number" min="1" max="5000" step="1" inputmode="numeric" value="${absencePoints(count)?count:''}" placeholder="例如：一大节填 2" disabled><p class="muted attendance-field-hint">${legacy?'原记录扣 '+row.deduction_tenths/10+' 分，无法换算为正整数小节，请核对后填写。':'每小节自动扣 2 分，一大节为 2 小节。'}</p></div><div id="${prefix}-deduction-field"><label for="${prefix}-deduction">本次扣分（每人）</label><input id="${prefix}-deduction" name="deductionPoints" type="number" min="0" max="10000" step="0.5" inputmode="decimal" value="${row.kind==='late'?(row.deduction_tenths||0)/10:''}" placeholder="须为0.5的倍数，0表示不扣分"><p class="muted attendance-field-hint">按本条记录填写，不按时间说明换算分值。</p></div><div id="${prefix}-preview" class="attendance-preview" aria-live="polite"></div>`;
   }
   function bindFields(form,prefix='attendance'){
     bindRecordDate(form);
     const kind=$('#'+prefix+'-kind',form),reason=$('#'+prefix+'-reason',form),periods=$('#'+prefix+'-periods',form);
     bindPeriodPicker(periods);
     const update=()=>{
-      const leave=kind.value==='leave',deduction=$('#'+prefix+'-deduction',form);$('#'+prefix+'-deduction-field',form).hidden=leave;deduction.disabled=leave;deduction.required=!leave;$('#'+prefix+'-reason-field',form).hidden=!leave;reason.disabled=!leave;
+      const leave=kind.value==='leave',deduction=$('#'+prefix+'-deduction',form);
+      const absent=kind.value==='absent',late=kind.value==='late',lessons=$('#'+prefix+'-lessons',form);
+      $('#'+prefix+'-lessons-field',form).hidden=!absent;
+      lessons.disabled=!absent;lessons.required=absent;
+      $('#'+prefix+'-deduction-field',form).hidden=!late;
+      deduction.disabled=!late;deduction.required=late;
+      const points=absencePoints(Number(lessons.value));
+      $('#'+prefix+'-reason-field',form).hidden=!leave;reason.disabled=!leave;
       const periodText=periods.value;
       const reasonText=leave?`因${reason.value.trim()||'……'}请假`:attendanceKinds[kind.value];
-      $('#'+prefix+'-preview',form).textContent=`记录预览：${reasonText}${periodText?' · '+periodText:''}${leave?' · 不扣分':' · 本次扣 '+(deduction.value||'待填写')+' 分'}`;
+      $('#'+prefix+'-preview',form).textContent=`记录预览：${reasonText}${periodText?' · '+periodText:''}${absent?(points===null?' · 请填写正整数小节数':' · '+Number(lessons.value)+' 小节 · 每人扣 '+points+' 分'):leave?' · 不扣分':' · 本次扣 '+(deduction.value||'待填写')+' 分'}`;
     };
     form.addEventListener('input',update);form.addEventListener('change',update);update();
   }
   function values(form){
-    const data=Object.fromEntries(new FormData(form));return {kind:data.kind,date:data.date,timeText:data.timeText||'',reason:data.kind==='leave'?data.reason.trim():'',deductionPoints:data.kind==='leave'?0:Number(data.deductionPoints)};
+    const data=Object.fromEntries(new FormData(form));return {kind:data.kind,date:data.date,timeText:data.timeText||'',reason:data.kind==='leave'?data.reason.trim():'',...(data.kind==='absent'?{lessonCount:Number(data.lessonCount)}:{deductionPoints:data.kind==='leave'?0:Number(data.deductionPoints)})};
   }
   function entryHtml(){
     return '<form id="attendance-entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><input id="attendance-student-search" type="search" placeholder="搜索姓名或学号" aria-label="搜索待登记学生"><div class="selection" style="margin-top:12px"><span id="attendance-selected">已选 0 人</span><div><button type="button" id="attendance-select-visible">选择搜索结果</button> <button type="button" id="attendance-clear-students">清空</button></div></div><div class="students">'+state.members.map(r=>'<label class="student-check" data-attendance-student="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></section><section class="card"><h2>2. 填写事项</h2>'+fields()+'<p class="muted" style="margin-top:16px">同一学生、同一天、同类型且时间说明相同的记录会提醒确认。迟到、旷课按本次填写的分值同步扣分，请假不扣分。</p><div class="form-footer"><button type="submit" class="primary">核对并提交</button></div></section></div></form>';
@@ -52,7 +61,7 @@ export function createAttendancePage({state,api,$,$$,esc,heading,notice,selected
       if(!entryActive())return;
       const memberIds=checked().map(i=>i.value);if(!memberIds.length)throw Error('请至少选择一名学生');
       const data=values(form),names=students.filter(s=>memberIds.includes(s.member_id)).map(s=>s.name);
-      if(!confirm('核对考勤\n\n学生：'+names.join('、')+'（'+memberIds.length+'人）\n类型：'+attendanceKinds[data.kind]+'\n日期：'+data.date+(data.timeText?'\n时间／课节说明：'+data.timeText:'')+(data.kind==='leave'?'\n缘由：因'+data.reason+'请假':'')+(data.kind==='leave'?'':'\n本次扣分：'+data.deductionPoints+'分／人')+'\n\n确认提交？'))return;
+      if(!confirm('核对考勤\n\n学生：'+names.join('、')+'（'+memberIds.length+'人）\n类型：'+attendanceKinds[data.kind]+'\n日期：'+data.date+(data.timeText?'\n时间／课节说明：'+data.timeText:'')+(data.kind==='leave'?'\n缘由：因'+data.reason+'请假':'')+(data.kind==='absent'?'\n旷课：'+data.lessonCount+' 小节，扣 '+absencePoints(data.lessonCount)+' 分／人':data.kind==='leave'?'':'\n本次扣分：'+data.deductionPoints+'分／人')+'\n\n确认提交？'))return;
       const requestId=submissionId;
       const result=await withOverlap(confirmDuplicate=>entryActive()?api('/attendance',{...data,semesterId:entrySemester,memberIds,submissionId:requestId,confirmDuplicate}):null);
       if(result&&entryActive()){page=1;await render();toast('已保存 '+result.saved+' 条考勤，操行分已同步');}

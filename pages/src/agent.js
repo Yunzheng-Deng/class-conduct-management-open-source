@@ -225,7 +225,7 @@ export function createAgentRoutes({
         const {type,action}=operation||{};
         if(!['attendance','score'].includes(type)||!['create','update','void'].includes(action))fail(400,'记录类型或操作无效');
         const creating=action==='create',editing=action!=='void';
-        const content=type==='attendance'?['date','kind','timeText','periods','reason','deductionPoints']:['date','reason','points','source'];
+        const content=type==='attendance'?['date','kind','timeText','periods','reason','deductionPoints','lessonCount']:['date','reason','points','source'];
         fields(operation,['type','action',...(creating?['memberId']:['id','version','explanation']),
           ...(editing?[...content,'confirmDuplicate']:[])]);
         if(Object.hasOwn(operation,'confirmDuplicate')&&typeof operation.confirmDuplicate!=='boolean')fail(400,'重复确认须为布尔值');

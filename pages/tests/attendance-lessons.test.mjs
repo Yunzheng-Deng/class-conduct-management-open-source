@@ -6,3 +6,31 @@ test('only explicitly excluded military-training records are omitted, with JS an
 test('Excel and PDF data use small lessons, with the requested header and original workbook styles',async()=>{const report={classNumber:'10001',students:[{student_id:'qa',student_no:'0001',name:'验收同学'}],attendance:[{student_id:'qa',kind:'absent',status:'valid',deduction_tenths:20,occurred_on:'2026-10-10',periods:'["上午"]'},{student_id:'qa',kind:'absent',status:'valid',deduction_tenths:40,occurred_on:'2026-10-11',periods:'["下午"]'}],scores:[]};const data=JSON.parse(renderClassReport({...report,format:'pdf'}));assert.equal(data.rows[0][3],3);const bytes=renderClassReport({...report,format:'xlsx'}),entries=unzipTemplate(bytes),sheet=entries.find(e=>e.name==='xl/worksheets/sheet1.xml').data.toString();assert.match(sheet.replace(/\s/g,''),/旷课小节次数/);assert.match(sheet,/<c[^>]*r="D3"[^>]*><v>3<\/v>/);assert.equal(noticeHeaders[3],'旷课小节次数');});
 
 test('new notices preserve lesson headers while historical notices retain occurrence headers',async t=>{const state=await fixture();t.after(()=>state.close());const call=client(state.env);await call('/api/login',{studentNo:'A001',password});const rows=state.env.DB.sqlite.prepare("SELECT name_snapshot FROM semester_students WHERE semester_id='Acurrent' ORDER BY student_no_snapshot").all().map(row=>[row.name_snapshot,'0','','0','','0','','','','0','0','290']);await call('/api/conduct-notice',{semesterId:'Acurrent',date:'2026-11-10',rows},201);await call('/api/conduct-notice',{semesterId:'Acurrent',date:'2026-11-11',rows,headers:noticeHeaders},201);const publications=(await call('/api/conduct-notice?semester=Acurrent')).publications;const current=await call('/api/conduct-notice?semester=Acurrent&id='+publications.find(row=>row.number===2).id);const old=await call('/api/conduct-notice?semester=Acurrent&id='+publications.find(row=>row.number===1).id);assert.equal(current.headers[3],'旷课小节次数');assert.equal(old.headers[3],'旷课次数');});
+
+test('旷课按每人正整数小节自动扣分，修改、作废、恢复同步，旧客户端不能写入零散分值',async t=>{
+  const s=await fixture();t.after(()=>s.close());
+  const call=client(s.env);
+  await call('/api/login',{studentNo:'A001',password});
+  const base={semesterId:'Acurrent',memberIds:['Acurrent-alpha','Acurrent-beta'],kind:'absent',date:'2026-11-15',timeText:'上午',submissionId:'lessons-new-1'};
+  for(const input of [{},{lessonCount:0},{lessonCount:1.5},{lessonCount:-1},{lessonCount:5001},{lessonCount:2,deductionPoints:2},{deductionPoints:1},{deductionPoints:0}]){
+    await call('/api/attendance',{...base,...input},400);
+  }
+  const totals=async()=> (await call('/api/summary?semester=Acurrent')).rows.find(r=>r.member_id===base.memberIds[0]);
+  const before=await totals();
+  const data={...base,lessonCount:2};
+  await call('/api/attendance',data,201);
+  const list=(await call('/api/attendance?semester=Acurrent&kind=absent')).rows;
+  assert.equal(list.length,2);
+  assert.ok(list.every(r=>r.deduction_tenths===40));
+  const url='/api/attendance/'+list.find(r=>r.semester_student_id===base.memberIds[0]).id;
+  const check=async n=>{
+    const after=await totals();
+    assert.equal(after.minus,before.minus+n*20);
+    assert.equal(after.absent_count,before.absent_count+n);
+  };
+  await check(2);
+  await call(url,{action:'update',version:1,kind:'absent',date:base.date,timeText:'上午',lessonCount:3});
+  await check(3);
+  await call(url,{action:'void',version:2});await check(0);
+  await call(url,{action:'restore',version:3});await check(3);
+});

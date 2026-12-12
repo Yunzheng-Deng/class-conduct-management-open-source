@@ -2,7 +2,7 @@ import {attendanceCountItems} from './attendance-counts.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
 import {attendanceLinkConsistencyGuard} from './consistency.js';
 import {recordDateOrder} from './record-order.js';
-import {attendancePeriodKey,attendanceTimeText} from '../public/attendance-time.js';
+import {attendancePeriodKey,attendanceTimeText,absencePoints,POINTS_PER_LESSON} from '../public/attendance-time.js';
 import {createAttendanceScoring} from './attendance-scoring.js';
 import {isDateLabel} from '../public/record-date.js';
 export function attendancePeriodKeySql(col){
@@ -55,7 +55,14 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
       if(!Array.isArray(data.periods)||!data.periods.length||data.periods.length>30||data.periods.some(n=>!Number.isInteger(n)||n<1||n>30))fail(400,'旧版考勤内容无效，请刷新页面后填写时间说明');
       periods=JSON.stringify([...new Set(data.periods)].sort((a,b)=>a-b));
     }
-    const points=data.kind==='leave'?0:data.deductionPoints;
+    let points=data.kind==='leave'?0:data.deductionPoints;
+    if(data.kind==='absent'){
+      // Older clients send points only. Accept them only for whole lessons.
+      const count=Object.hasOwn(data,'lessonCount')?data.lessonCount:points/POINTS_PER_LESSON;
+      points=absencePoints(count);
+      if(points===null)fail(400,'旷课小节数须为正整数，每小节扣2分');
+      if(data.deductionPoints!==undefined&&data.deductionPoints!==points)fail(400,'旷课小节数与扣分不一致，请重新核对');
+    }
     if(typeof points!=='number'||!Number.isFinite(points)||points<0||points>10000||Math.abs(points*2-Math.round(points*2))>1e-8)fail(400,'请填写本次扣分（须为0.5的倍数；不扣分时填写0）');
     return {kind:data.kind,occurredOn:date(data.date),periods,reason:data.kind==='leave'?clean(data.reason,'请假原因',300):'',deduction:Math.round(points*10)};
   }

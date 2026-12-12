@@ -1,5 +1,6 @@
 import exceptions from '../attendance-count-exclusions.json' with {type:'json'};
-export const ABSENCE_TENTHS_PER_LESSON=20;
+import {POINTS_PER_LESSON} from '../public/attendance-time.js';
+export const ABSENCE_TENTHS_PER_LESSON=POINTS_PER_LESSON*10;
 const training=row=>[row.occurred_on,row.periods,row.original_text].join('').includes('军训');
 export const attendanceRecordCount=(row,excluded=exceptions.recordIds)=>row.kind==='absent'?(excluded.includes(row.id)&&training(row)?0:Number(row.deduction_tenths||0)/ABSENCE_TENTHS_PER_LESSON):1;
 export function attendanceCountSource(excluded=exceptions.recordIds){
