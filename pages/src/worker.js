@@ -436,6 +436,226 @@ async function batchVoidRecords(db, user, data) {
   await db.batch(statements);
   return json({ saved: rows.length, batchId, studentCount, deltaTenths });
 }
+async function parseBatchImportRows(db, sem, rawRows) {
+  if (!Array.isArray(rawRows) || !rawRows.length || rawRows.length > 100) fail(400, '单次批量导入支持 1 至 100 条记录，请分批提交');
+  const parsed = rawRows.map((raw, index) => {
+    if (!raw || typeof raw !== 'object') fail(400, `第 ${index + 1} 行数据格式无效`);
+    const memberId = clean(raw.memberId, `第 ${index + 1} 行学生`, 80);
+    const occurredOn = recordDate(raw.date);
+    scoreDate(sem, occurredOn);
+    const reason = clean(raw.reason, `第 ${index + 1} 行事由`, 80);
+    const points = Number(raw.points);
+    if (!Number.isFinite(points) || points === 0 || Math.abs(points) > 10000 || Math.abs(points * 10 - Math.round(points * 10)) > 1e-8) {
+      fail(400, `第 ${index + 1} 行分值须为非零数字，最多1位小数，绝对值不超过10000`);
+    }
+    const source = sourceNote(raw.source);
+    return {
+      index, memberId, date: occurredOn, reason, reasonNorm: normalizeReasonName(reason),
+      points, scoreTenths: Math.round(points * 10), source, review: raw.review, confirmDuplicate: raw.confirmDuplicate === true
+    };
+  });
+  const memberIds = [...new Set(parsed.map(r => r.memberId))];
+  const memberRows = [];
+  for (let i = 0; i < memberIds.length; i += 80) {
+    const part = memberIds.slice(i, i + 80);
+    memberRows.push(...await all(db, `SELECT id,student_id,name_snapshot AS name,student_no_snapshot AS student_no
+      FROM semester_students WHERE semester_id=? AND id IN (${part.map(() => '?').join(',')})`, [sem.id, ...part]));
+  }
+  const memberMap = new Map(memberRows.map(m => [m.id, m]));
+  if (memberMap.size !== memberIds.length) fail(400, '部分所选学生不属于本学期');
+  return { parsed, memberIds, memberMap };
+}
+async function evaluateBatchImportDuplicates(db, memberIds, parsed, batchId='') {
+  // Bound the comparison to possible matches, using the same predicate inside the transaction.
+  const filter = `r.semester_student_id IN (SELECT value FROM json_each(?)) AND r.status='valid'
+    AND (r.occurred_on IN (SELECT value FROM json_each(?)) OR r.score_tenths IN (SELECT value FROM json_each(?)))`;
+  const args = [JSON.stringify(memberIds), ...['date','scoreTenths'].map(key=>JSON.stringify([...new Set(parsed.map(r=>r[key]))]))];
+  const candidates = await all(db, `SELECT r.id,r.version,r.semester_student_id,r.score_tenths,r.occurred_on,
+    m.name_snapshot AS name,v.name AS reason_name
+    FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id
+    JOIN reason_versions v ON v.id=r.reason_version_id
+    WHERE ${filter}
+    ORDER BY r.occurred_on DESC,r.id`, args);
+  const byMember = new Map();
+  for (const c of candidates) {
+    c._norm = normalizeReasonName(c.reason_name);
+    if (!byMember.has(c.semester_student_id)) byMember.set(c.semester_student_id, []);
+    byMember.get(c.semester_student_id).push(c);
+  }
+  const seenInBatch = [];
+  const checks = parsed.map(row => {
+    const existing = byMember.get(row.memberId) || [];
+    const sameDay = [], crossDate = [];
+    for (const c of existing) {
+      const sameName = row.reasonNorm && c._norm === row.reasonNorm;
+      if (c.occurred_on === row.date && sameName) sameDay.push(c);
+      if (c.occurred_on !== row.date && sameName && c.score_tenths === row.scoreTenths) crossDate.push(c);
+    }
+    const batchHits = seenInBatch.filter(prev => prev.memberId === row.memberId && row.reasonNorm && prev.reasonNorm === row.reasonNorm && (prev.date === row.date || prev.scoreTenths === row.scoreTenths));
+    seenInBatch.push(row);
+    const duplicateKind = sameDay.length ? 'same_day' : crossDate.length ? 'cross_date' : batchHits.length ? 'in_batch' : null;
+    const duplicates = [...sameDay, ...crossDate].map(({ _norm, ...rest }) => rest);
+    return {
+      index: row.index,
+      duplicateKind,
+      inBatchDuplicate: batchHits.length > 0,
+      inBatchRows: batchHits.map(h => h.index + 1),
+      duplicates,
+      scoreTenths: row.scoreTenths
+    };
+  });
+  // Row reviews survive a change of selection. A different historical match invalidates only that row.
+  await Promise.all(checks.map(async (check,i)=>{
+    const row=parsed[i];
+    check.review=await digest(JSON.stringify([row.memberId,row.date,row.reason,row.scoreTenths,
+      check.duplicates.map(d=>[d.id,d.version]),check.inBatchRows.map(n=>{
+        const prev=parsed[n-1];
+        return [prev.date,prev.reason,prev.scoreTenths];
+      })]));
+  }));
+  const previewToken=await digest(JSON.stringify(checks.map(c=>c.review)));
+  const guard=stmt(db,`SELECT abs(CASE WHEN
+    EXISTS (SELECT 1 FROM audit_logs WHERE entity_type='score_batch_import' AND entity_id=?)
+    OR (SELECT count(*) FROM score_records r WHERE ${filter})!=?
+    OR EXISTS (SELECT 1 FROM json_each(?) seen
+       LEFT JOIN score_records r ON r.id=json_extract(seen.value,'$[0]')
+       WHERE r.id IS NULL OR r.status!='valid' OR r.version!=json_extract(seen.value,'$[1]'))
+    THEN CAST('-9223372036854775808' AS INTEGER) ELSE 0 END)`,
+    [batchId,...args,candidates.length,JSON.stringify(candidates.map(c=>[c.id,c.version]))]);
+  return { checks, previewToken, guard };
+}
+async function previewBatchImport(db, user, data) {
+  staff(user);
+  const sem = await current(db, clean(data.semesterId, '学期ID', 80)); writeSemester(sem);
+  const { parsed, memberIds } = await parseBatchImportRows(db, sem, data.rows);
+  const { checks, previewToken } = await evaluateBatchImportDuplicates(db, memberIds, parsed);
+  return json({ ok: true, previewToken, rows: checks });
+}
+async function batchImportRecords(db, user, data) {
+  staff(user);
+  const sem = await current(db, clean(data.semesterId, '学期ID', 80)); writeSemester(sem);
+  const batchId = clean(data.batchId, '批次编号', 64);
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(batchId)) fail(400, '批次编号格式无效');
+  const note = data.explanation !== undefined && String(data.explanation).trim()
+    ? clean(data.explanation, '导入说明', 500) : 'Excel 批量导入操行分';
+  const { parsed, memberIds, memberMap } = await parseBatchImportRows(db, sem, data.rows);
+  const fingerprint=await digest(JSON.stringify([note,parsed.map(r=>[r.memberId,r.date,r.reason,r.scoreTenths,r.source,r.confirmDuplicate])]));
+  const plan = await saveScorePlan(db, async () => {
+    const existing=await first(db,"SELECT * FROM audit_logs WHERE entity_type='score_batch_import' AND entity_id=?", [batchId]);
+    if(existing){
+      const meta=JSON.parse(existing.after_data);
+      if(existing.semester_id!==sem.id||existing.operator_id!==user.id||meta.fingerprint!==fingerprint)
+        fail(409,'该批次已经提交过其他内容，请核对原批次并重新预览',{code:'BATCH_MISMATCH'});
+      return {alreadySaved:meta.count,meta};
+    }
+    const {checks,previewToken,guard}=await evaluateBatchImportDuplicates(db,memberIds,parsed,batchId);
+    const tokenChanged=data.previewToken!==previewToken;
+    const conflicts=checks.filter((c,i)=>c.duplicateKind &&
+      (!parsed[i].confirmDuplicate || !data.previewToken || (tokenChanged && parsed[i].review!==c.review)));
+    if (conflicts.length) {
+      fail(409, tokenChanged ? '提交内容或相关记录有变化，请重新核对重复项' : '存在未确认的疑似重复记录，请核对后再提交', {
+        code: 'IMPORT_CONFLICT', previewToken, conflicts
+      });
+    }
+    const t = now();
+    const reasonCache = new Map();
+    const reasonRows = [];
+    for (const row of parsed) {
+      const key = row.reason + '\0' + row.scoreTenths;
+      if (!reasonCache.has(key)) {
+        const r = { id: uuid(), reason_code: 'free_' + uuid().replaceAll('-', ''), name: row.reason, score_tenths: row.scoreTenths };
+        reasonCache.set(key, r);
+        reasonRows.push([r.id, r.reason_code, 1, r.name, r.score_tenths, 1, user.id, t]);
+      }
+    }
+    const recordValues = [];
+    const items = [];
+    const ids = [];
+    for (const row of parsed) {
+      const r = reasonCache.get(row.reason + '\0' + row.scoreTenths);
+      const id = uuid();
+      const member = memberMap.get(row.memberId);
+      const opReason = row.confirmDuplicate ? `${note}；已确认重复录入` : note;
+      ids.push(id);
+      recordValues.push([
+        id, `batch:${batchId}:${row.index + 1}`, row.memberId, r.id, r.reason_code, r.score_tenths,
+        row.date, row.source, 'valid', 1, user.id, t, user.id, t, null, opReason, row.confirmDuplicate ? 1 : 0
+      ]);
+      items.push({ id, name: member.name, studentNo: member.student_no, date: row.date, reason: row.reason, scoreTenths: row.scoreTenths });
+    }
+    const studentCount = new Set(parsed.map(r => memberMap.get(r.memberId).student_id)).size;
+    const deltaTenths = parsed.reduce((sum, r) => sum + r.scoreTenths, 0);
+    const statements = [
+      guard,
+      ...insertMany(db, 'reason_versions', ['id','reason_code','version','name','score_tenths','enabled','published_by','published_at'], reasonRows),
+      ...insertMany(db, 'score_records', [
+        'id','submission_id','semester_student_id','reason_version_id','reason_code','score_tenths','occurred_on','source_note','status','version',
+        'created_by','created_at','updated_by','updated_at','voided_at','operation_reason','duplicate_confirmed'
+      ], recordValues),
+      audit(db, user, 'score_batch_import', batchId, 'import', null, {
+        count: parsed.length, studentCount, deltaTenths, ids, items, fingerprint
+      }, note, null, sem.id, t)
+    ];
+    return { statements, count: parsed.length, studentCount, deltaTenths };
+  });
+  if (plan.alreadySaved) {
+    return json({ saved: plan.alreadySaved, batchId, alreadySaved: true, studentCount: plan.meta.studentCount, deltaTenths: plan.meta.deltaTenths });
+  }
+  return json({ saved: plan.count, batchId, studentCount: plan.studentCount, deltaTenths: plan.deltaTenths }, 201);
+}
+async function undoBatchImport(db, user, batchId, data) {
+  admin(user);
+  const explanation = data ? clean(data.explanation, '撤销原因', 500) : null;
+  const batch = await first(db, "SELECT * FROM audit_logs WHERE entity_type='score_batch_import' AND entity_id=?", [batchId]);
+  if (!batch) fail(404, '批量导入记录不存在');
+  const sem = await current(db, batch.semester_id); writeSemester(sem);
+  const meta = JSON.parse(batch.after_data);
+  const ids = Array.isArray(meta.ids) ? meta.ids : [];
+  if (!ids.length) fail(409, '该批次没有可撤销的记录');
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = ids.slice(i, i + 80);
+    rows.push(...await all(db, `SELECT r.id,r.submission_id,r.semester_student_id,r.score_tenths,r.occurred_on,r.status,r.version,
+      m.semester_id,m.student_id,m.name_snapshot AS name,m.student_no_snapshot AS student_no,v.name AS reason_name
+      FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id
+      WHERE r.id IN (${part.map(() => '?').join(',')})`, part));
+  }
+  if(rows.length!==ids.length)fail(409,'批次记录不完整，请核对日志');
+  rows.sort((a,b)=>a.id.localeCompare(b.id));
+  const review=await digest(JSON.stringify([batchId,rows.map(r=>[r.id,r.status,r.version])]));
+  const conflicts=rows.filter(r=>r.status==='valid'&&r.version>1)
+    .map(r=>({id:r.id,name:r.name,studentNo:r.student_no,date:r.occurred_on,reason:r.reason_name,scoreTenths:r.score_tenths,version:r.version}));
+  const skippedVoid=rows.filter(r=>r.status==='void').length;
+  const targets=rows.filter(r=>r.status==='valid'&&r.version===1);
+  const studentCount=new Set(targets.map(r=>r.student_id)).size;
+  const deltaTenths=targets.reduce((sum,r)=>sum-r.score_tenths,0);
+  if(!data)return json({review,total:rows.length,skippedVoid,conflicts,studentCount,deltaTenths,
+    items:targets.map(r=>({name:r.name,date:r.occurred_on,reason:r.reason_name,scoreTenths:r.score_tenths}))});
+  if(conflicts.length)fail(409,'存在导入后修改过的记录，请先单独核对',{code:'BATCH_UNDO_CONFLICT',conflicts});
+  if(!targets.length)fail(409,'该批次已全部作废');
+  if(data.review!==review)fail(409,'记录状态已变化，请重新打开撤销预览');
+  const t=now(),voidBatchId=uuid();
+  const guard=stmt(db,`SELECT abs(CASE WHEN EXISTS (
+    SELECT 1 FROM json_each(?) j LEFT JOIN score_records r ON r.id=json_extract(j.value,'$[0]')
+    WHERE r.id IS NULL OR r.version!=json_extract(j.value,'$[1]') OR r.status!=json_extract(j.value,'$[2]')
+  ) THEN CAST('-9223372036854775808' AS INTEGER) ELSE 0 END)`,[JSON.stringify(rows.map(r=>[r.id,r.version,r.status]))]);
+  const statements = [
+    guard,
+    stmt(db,`UPDATE score_records SET status='void',version=version+1,updated_by=?,updated_at=?,voided_at=?,operation_reason=?
+      WHERE id IN (SELECT value FROM json_each(?))`,[user.id,t,t,explanation,JSON.stringify(targets.map(r=>r.id))]),
+    audit(db, user, 'score_batch_void', voidBatchId, 'void', null, {
+      count: targets.length, studentCount, deltaTenths, undoBatchId: batchId, skippedVoid,
+      ids: targets.map(r => r.id),
+      items: targets.map(r => ({ id: r.id, name: r.name, studentNo: r.student_no, date: r.occurred_on, reason: r.reason_name, scoreTenths: r.score_tenths }))
+    }, explanation, null, sem.id, t)
+  ];
+  try{await db.batch(statements);}
+  catch(error){
+    if(/integer overflow|STALE_RECORD/i.test(error.message))fail(409,'记录已发生变化，请重新打开撤销预览');
+    throw error;
+  }
+  return json({ saved: targets.length, batchId: voidBatchId, undoBatchId: batchId, skippedVoid, studentCount, deltaTenths });
+}
 async function importRoster(db, user, data) {
   admin(user); const sem = await current(db); writeSemester(sem);
   if (!Array.isArray(data.rows) || data.rows.length < 1 || data.rows.length > 47) fail(400, '每次导入1至47人');
@@ -591,24 +811,49 @@ async function batchVoidLogDetails(db,user,batchId) {
     ORDER BY item.key`,[batch.after_data,batch.operated_at,batch.operator_id,batch.operation_reason,batch.semester_id]);
   return json({rows});
 }
+async function batchImportLogDetails(db,user,batchId) {
+  admin(user);
+  const batch=await first(db,"SELECT * FROM audit_logs WHERE entity_type='score_batch_import' AND entity_id=?",[batchId]);
+  if(!batch)fail(404,'批量导入日志不存在');
+  const rows=await all(db,`SELECT a.*, r.status AS current_status, r.version AS current_version, 0 AS can_restore
+    FROM json_each(?,'$.ids') item
+    JOIN audit_logs a ON a.entity_type='record' AND a.entity_id=item.value AND a.action='create'
+    LEFT JOIN score_records r ON r.id=a.entity_id
+    WHERE a.operated_at=? AND a.operator_id=? AND a.semester_id=?
+    ORDER BY item.key`,[batch.after_data,batch.operated_at,batch.operator_id,batch.semester_id]);
+  const summary={
+    total:rows.length,
+    validCount:rows.filter(r=>r.current_status==='valid'&&r.current_version===1).length,
+    modifiedCount:rows.filter(r=>r.current_status==='valid'&&r.current_version>1).length,
+    voidCount:rows.filter(r=>r.current_status==='void').length
+  };
+  return json({rows,summary});
+}
 
 async function logs(db, user, params) {
   admin(user); const wheres = [], args = [];
   for (const [key, column] of [['operator','operator_id'],['student','student_id'],['semester','semester_id']]) {
-    if (params.get(key)) { wheres.push(key==='student'&&params.get('groupBatches')==='1'?'(student_id=? OR id IN (SELECT batch_log_id FROM batch_void_children WHERE student_id=?))':key==='semester'?'(semester_id=? OR semester_id IS NULL)':column+'=?'); args.push(params.get(key)); if(key==='student'&&params.get('groupBatches')==='1')args.push(params.get(key)); }
+    if (params.get(key)) { wheres.push(key==='student'&&params.get('groupBatches')==='1'?'(student_id=? OR id IN (SELECT batch_log_id FROM batch_children WHERE student_id=?))':key==='semester'?'(semester_id=? OR semester_id IS NULL)':column+'=?'); args.push(params.get(key)); if(key==='student'&&params.get('groupBatches')==='1')args.push(params.get(key)); }
   }
   if (params.get('from')) { wheres.push('operated_at>=?'); args.push(date(params.get('from')) + 'T00:00:00+08:00'); args[args.length-1] = new Date(args.at(-1)).toISOString(); }
   if (params.get('to')) { const end = new Date(date(params.get('to')) + 'T00:00:00+08:00'); end.setUTCDate(end.getUTCDate()+1); wheres.push('operated_at<?'); args.push(end.toISOString()); }
   const grouped = params.get('groupBatches')==='1';
-  const grouping = grouped ? `WITH batch_void_children AS (
+  const grouping = grouped ? `WITH batch_children AS (
     SELECT a.id, b.id AS batch_log_id, a.student_id FROM audit_logs b
     JOIN json_each(b.after_data,'$.ids') item
     JOIN audit_logs a ON a.entity_type='record' AND a.entity_id=item.value AND a.action='void'
       AND a.operated_at=b.operated_at AND a.operator_id=b.operator_id
       AND a.operation_reason=b.operation_reason AND a.semester_id=b.semester_id
     WHERE b.entity_type='score_batch_void'
+    UNION ALL
+    SELECT a.id, b.id AS batch_log_id, a.student_id FROM audit_logs b
+    JOIN json_each(b.after_data,'$.ids') item
+    JOIN audit_logs a ON a.entity_type='record' AND a.entity_id=item.value AND a.action='create'
+      AND a.operated_at=b.operated_at AND a.operator_id=b.operator_id
+      AND a.semester_id=b.semester_id
+    WHERE b.entity_type='score_batch_import'
   ) ` : '';
-  if(grouped)wheres.push('id NOT IN (SELECT id FROM batch_void_children)');
+  if(grouped)wheres.push('id NOT IN (SELECT id FROM batch_children)');
   const where = wheres.length ? ' WHERE ' + wheres.join(' AND ') : '';
   const page = Math.max(1, Math.min(100000, Number(params.get('page')) || 1));
   const logSource=`(SELECT id,entity_type,entity_id,semester_id,student_id,action,before_data,after_data,
@@ -634,7 +879,12 @@ async function logs(db, user, params) {
           AND r.status='void' AND r.version=json_extract(audit_logs.after_data,'$.version')
           AND substr(r.submission_id,1,11)!='attendance:'
       )
-      ELSE 0 END ELSE 0 END AS can_restore
+      ELSE 0 END ELSE 0 END AS can_restore,
+    CASE WHEN entity_type='score_batch_import' AND json_valid(after_data) THEN EXISTS (
+      SELECT 1 FROM json_each(audit_logs.after_data,'$.ids') item
+      JOIN score_records r ON r.id=item.value
+      WHERE r.status='valid'
+    ) ELSE 0 END AS can_undo
     FROM ${logSource}` + where + ' ORDER BY operated_at DESC,id LIMIT 100 OFFSET ?', [...args, (page - 1) * 100]);
   return { rows, count: count.n, page };
 }
@@ -763,6 +1013,11 @@ async function route(request, env, identity) {
     if(plan.alreadySaved)return json({saved:plan.alreadySaved,alreadySaved:true});
     return json({saved:plan.changes.length},201);
   }
+  if (path === '/api/records/batch-import/preview' && method === 'POST') return previewBatchImport(db, user, await body(request));
+  if (path === '/api/records/batch-import' && method === 'POST') return batchImportRecords(db, user, await body(request));
+  const undoBatchMatch = /^\/api\/records\/batch-import\/([^/]+)\/undo$/.exec(path);
+  if (undoBatchMatch && method === 'GET') return undoBatchImport(db,user,clean(undoBatchMatch[1],'批次编号',64),null);
+  if (undoBatchMatch && method === 'POST') return undoBatchImport(db, user, clean(undoBatchMatch[1], '批次编号', 64), (await body(request))??{});
   if (path === '/api/records/batch-void' && method === 'POST') return batchVoidRecords(db, user, await body(request));
   if (path.startsWith('/api/records/') && method === 'POST') {
     const data=await body(request);
@@ -780,6 +1035,7 @@ async function route(request, env, identity) {
   if (path === '/api/reasons/item' && method === 'POST') return saveReason(db, user, await body(request));
   if (path === '/api/semesters' && method === 'POST') return semesterAction(db, user, await body(request));
   if (path.startsWith('/api/logs/batch-void/') && method==='GET') return batchVoidLogDetails(db,user,clean(path.split('/')[4],'批次编号',80));
+  if (path.startsWith('/api/logs/batch-import/') && method==='GET') return batchImportLogDetails(db,user,clean(path.split('/')[4],'批次编号',80));
   if (path === '/api/logs' && method === 'GET') return json(await logs(db, user, url.searchParams));
   if (path === '/api/export-log' && method === 'POST') {
     admin(user); const data = await body(request);
