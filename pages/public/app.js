@@ -12,6 +12,7 @@ import {enablePullRefresh} from './pull-refresh.js';
 import {openDocumentImport} from './document-import.js';
 import {newSubmissionId} from './submission-id.js';
 import {createNoticePage} from './notice-page.js';
+import {hero,recent,management} from './dashboard.js';
 import {createPersonalPage} from './personal.js';
 import {recordDateFields,bindRecordDate} from './record-date.js';
 import {bindStudentPicker} from './student-picker.js';
@@ -110,7 +111,7 @@ async function requestApi(path,data,method){
   return result;
 }
 async function busy(button,task){const label=button?.textContent;if(button){button.disabled=true;button.textContent='处理中…';}try{return await task();}catch(e){toast(e.message);return null;}finally{if(button?.isConnected){button.disabled=false;button.textContent=label;}}}
-function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/images/system-badge-v1.3.5.webp" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.6</strong></span></div></footer></div>';}
+function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.7</strong></span></div></footer></div>';}
 const icon=(paths,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`;
 function renderLogin(){resetOverview();
   rememberAdvisorClass('');
@@ -119,7 +120,7 @@ function renderLogin(){resetOverview();
   const eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
   const eyeOff=icon('<path d="m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.7M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a11 11 0 0 0 5.1-1.3M10 10a2.8 2.8 0 0 0 4 4"/>');
   const remembered=lastStudentNo();
-  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/images/system-badge-v1.3.5.webp" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.6</strong></span></div></footer></div>`;
+  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.7</strong></span></div></footer></div>`;
   const form=$('#login-form'),number=$('#login-no'),password=$('#login-password'),toggle=$('#toggle-login-password'),button=$('#login-submit');
   let autoFilled=false,autoFilledNo='',inputTouched=false;
   loadRememberedLogin().then(saved=>{
@@ -191,6 +192,13 @@ function importDocuments(onSaved){
 }
 function bindRegistrationTabs(root,title,form,list,importButton){
   if(!form||!list)return;
+  const cards=form.querySelectorAll('.attendance-entry-layout>section');
+  const date=form.querySelector('[data-date-fields]');
+  if(cards.length===2&&date){
+    cards[0].append(date);
+    cards[0].querySelector('h2').textContent='选择学生';
+    cards[1].querySelector('h2').textContent=title+'信息';
+  }
   const head=$('.page-head',root);
   head.insertAdjacentHTML('afterend','<div class="sticky-tabs-bar"><div class="switch-tabs"><button data-register="new">登记'+title+'</button><button data-register="list">'+title+'记录</button></div></div>');
   const buttons=$$('[data-register]',root);
@@ -217,7 +225,7 @@ const renderAttendanceDetails=createAttendancePage({
   }
 });
 const renderAdvisorCadres=createAdvisorCadrePage({state,api,$,$$,esc,heading,openDialog,closeDialog,busy,toast,dateTime});
-const renderMine=createPersonalPage({state,api,$,$$,esc,heading,points,signed,archivedNotice});
+const renderMine=createPersonalPage({state,api,$,$$,esc,heading,points,signed,openDialog,archivedNotice});
 const renderNotice=createNoticePage({state,api,$,esc,heading,notice,busy,toast,dateTime,isAdmin,openDialog,closeDialog});
 const renderFeedback=createFeedbackPage({state,api,$,esc,heading,busy,toast,dateTime,isAdmin,openDialog,closeDialog,newSubmissionId});
 const isDeveloper=()=>state.user?.role==='admin'&&state.user.isDeveloper===true;
@@ -236,7 +244,7 @@ async function renderShell(){
   shellMediaController?.abort();shellMediaController=new AbortController();
   const nav=createNavigation({user:state.user,view:state.view,icon,paths:navPaths,heading});
   const classSelector=state.user.role==='advisor'?'<div class="topbar-context"><div class="class-context"><label for="class-picker">查看班级</label><select id="class-picker">'+state.user.classes.map(number=>'<option value="'+esc(number)+'" '+(number===state.user.classNumber?'selected':'')+'>软件技术'+esc(number)+'班</option>').join('')+'</select></div></div>':'';
-  $('#app').innerHTML='<div class="shell dock-shell'+(state.user.role==='advisor'?' advisor-shell':'')+'"><section class="workspace"><header class="topbar"><a class="brand" href="#" aria-label="返回首页"><img class="system-brand-badge" src="/images/system-badge-v1.3.5.webp" alt="考勤操行分管理系统徽章" width="44" height="44"><span><strong>软件技术 '+esc(state.user.classNumber||'26305')+' 班</strong><small>班级考勤操行分管理系统</small></span></a>'+classSelector+'<div class="topbar-account"><div class="identity"><span class="user-avatar" aria-hidden="true">'+esc(state.user.name.slice(-1))+'</span><span class="identity-text"><strong>'+esc(state.user.name)+'</strong><small class="identity-role role-'+esc(state.user.role)+'">'+esc(roleTitle(state.user))+'</small></span></div></div></header><main class="content" id="content" tabindex="-1"></main></section>'+nav.html+'</div>';
+  $('#app').innerHTML='<div class="shell dock-shell'+(state.user.role==='advisor'?' advisor-shell':'')+'"><section class="workspace"><header class="topbar"><a class="brand" href="#" aria-label="返回首页"><img class="system-brand-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="44" height="44"><span><strong>软件技术 '+esc(state.user.classNumber||'26305')+' 班</strong><small id="current-term">'+esc(selectedSemester()?.name||'')+'</small></span></a>'+classSelector+'<div class="topbar-account"><div class="identity"><span class="user-avatar" aria-hidden="true">'+esc(state.user.name.slice(-1))+'</span><span class="identity-text"><strong>'+esc(state.user.name)+'</strong><small class="identity-role role-'+esc(state.user.role)+'">'+esc(roleTitle(state.user))+'</small></span></div></div></header><main class="content" id="content" tabindex="-1"></main></section>'+nav.html+'</div>';
   const scrollTopNow=()=>{window.scrollTo({top:0,behavior:'instant'});document.documentElement.scrollTop=0;document.body.scrollTop=0;};
   const go=(view,category)=>{
     if(!navigation(state.user).active(view)&&view!=='settings')return;
@@ -297,16 +305,18 @@ function heading(title,description,action=''){
   const backTarget=(state.view==='feedback'||state.view==='developerFeedback')&&state.returnView==='mine'?'mine':'manage';
   const backLabel=backTarget==='mine'?'我的':'管理中心';
   const backHub=state.user&&navigation(state.user).active(state.view)==='manage'&&state.view!=='manage'?'<button type="button" class="back-hub" data-nav="'+backTarget+'" aria-label="返回'+backLabel+'">'+icon('<path d="m15 18-6-6 6-6"/>')+'<span>'+backLabel+'</span></button>':'';
-  return `<div class="page-head"><div class="page-head-main">${backHub}<div><h1>${title}</h1>${description?`<p class="muted">${description}</p>`:''}</div></div>${extracted}</div>${tabsHtml?`<div class="sticky-tabs-bar">${tabsHtml}</div>`:''}`;}
+  return `<div class="page-head"><div class="page-head-main">${backHub}<div><h1>${title}</h1>${description?`<p class="muted">${description}</p>`:''}</div></div>${['mine','overview'].includes(state.view)?tabsHtml:''}${extracted}</div>${tabsHtml&&!['mine','overview'].includes(state.view)?`<div class="sticky-tabs-bar">${tabsHtml}</div>`:''}`;}
 function archivedNotice(){const sem=selectedSemester();return sem?.status==='archived'?notice('当前正在查看已归档学期「'+esc(sem.name)+'」，只能查询和导出，不能修改、作废或恢复。','warn'):'';}
-async function renderContent({silent=false}={}){const seq=++renderSequence,root=$('#content');if(!silent)root.innerHTML='<div class="loading">正在读取数据…</div>';try{
+async function renderContent({silent=false}={}){const seq=++renderSequence,root=$('#content');root.dataset.page=state.detailTab?'detail':state.view;if(!silent)root.innerHTML='<div class="loading">正在读取数据…</div>';try{
   if(state.view==='manage'){
     const sem=selectedSemester();
     const semCard='<section class="card semester-hub-card"><div class="semester-hub-head"><label for="semester-picker"><strong>查看学期</strong></label><span id="semester-status">'+(sem.status==='archived'?'已归档':'当前学期')+'</span></div><select id="semester-picker" aria-label="切换查看学期">'+state.semesters.map(s=>'<option value="'+esc(s.id)+'" '+(state.semester===s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></section>';
     root.innerHTML=createNavigation({user:state.user,view:'manage',icon,paths:navPaths,heading}).management().replace('<div class="hub-grid">',semCard+'<div class="hub-grid">');
+    management(root,state.user);
     $('#semester-picker',root).onchange=e=>{
       resetOverview();readCache.clear();state.semester=e.target.value;state.detailTab=null;state.page=1;state.filters={};state.logsPage=1;
       const cur=selectedSemester();
+      $('#current-term').textContent=cur.name;
       $('#semester-status',root).textContent=cur.status==='archived'?'已归档':'当前学期';
       toast('已切换至 '+cur.name);
     };
@@ -371,17 +381,19 @@ function renderOverview(){const rows=state.members,own=state.user.role==='studen
   if(!state.summarySort)state.summarySort={...DEFAULT_OVERVIEW_SORT};
   const sortHead=(key,label)=>own?`<th>${label}</th>`:`<th data-sort-th="${key}" aria-sort="none"><button type="button" class="sort-btn" data-sort-key="${key}"><span>${label}</span><span class="sort-arrow" aria-hidden="true">↕</span></button></th>`;
   const attendance=state.summaryTab==='attendance';
-  const tabs='<div class="switch-tabs"><button data-summary-tab="scores" aria-pressed="'+!attendance+'">操行分汇总</button><button data-summary-tab="attendance" aria-pressed="'+attendance+'">考勤汇总</button></div>';
-  const metrics=attendance?[['请假次数',sum('leave_count')],['旷课小节次数',sum('absent_count')],['迟到次数',sum('late_count')]]:
-    [['累计加分','+'+points(sum('plus'))],['累计扣分','−'+points(sum('minus'))],['低于基础分人数',belowCount]];
+  const tabs='<div class="switch-tabs"><button data-summary-tab="scores" aria-pressed="'+!attendance+'">操行分</button><button data-summary-tab="attendance" aria-pressed="'+attendance+'">考勤</button></div>';
+  const badge=esc(state.user.classNumber||'')+' 班';
+  const banner=attendance?hero('本学期请假',sum('leave_count'),'次',[['班级人数',rows.length],['旷课小节次数',sum('absent_count')],['迟到次数',sum('late_count')]],badge):
+    hero('班级平均分',rows.length?points(sum('total')/rows.length):'—','分',[['班级人数',rows.length],['累计加分','+'+points(sum('plus'))],['累计扣分','−'+points(sum('minus'))]],badge);
   const heads=attendance?[['leave_count','请假次数'],['absent_count','旷课小节次数'],['late_count','迟到次数']]:
     [['plus','累计加分'],['minus','累计扣分'],['total','最终得分']];
   $('#content').innerHTML=heading('班级汇总','',tabs)+archivedNotice()+
-    '<div class="metrics summary-metrics">'+[['人数',rows.length],...metrics].map(([name,value])=>'<div class="metric"><span>'+name+'</span><strong>'+value+'</strong></div>').join('')+'</div>'+
-    '<section class="card"><div class="table-title"><h2>学生名单</h2><span class="muted">'+esc(selectedSemester().name)+'</span></div>'+
+    '<div class="dash-layout"><div class="dash-stack">'+banner+'<section class="card" id="dash-recent">正在读取…</section></div>'+
+    '<section class="card dash-roster"><div class="table-title"><h2>学生名单</h2><span class="muted">'+esc(selectedSemester().name)+'</span></div>'+
     '<div class="summary-toolbar"><input id="summary-search" placeholder="按学号或姓名查找" aria-label="查找学生">'+
     (attendance?'':'<button type="button" id="summary-below-base" class="summary-filter-btn" aria-pressed="'+Boolean(state.summaryBelowBase)+'">仅看低于基础分（'+belowCount+'）</button>')+
-    '</div><div class="table-wrap summary-wrap"><table class="summary-table"><thead><tr>'+sortHead('student_no','学号')+'<th>姓名</th>'+heads.map(h=>sortHead(...h)).join('')+'<th>操作</th></tr></thead><tbody id="summary-body"></tbody></table></div><div id="summary-cards" class="summary-cards"></div></section>';
+    '</div><div class="table-wrap summary-wrap"><table class="summary-table"><thead><tr>'+sortHead('student_no','学号')+'<th>姓名</th>'+heads.map(h=>sortHead(...h)).join('')+'<th>操作</th></tr></thead><tbody id="summary-body"></tbody></table></div><div id="summary-cards" class="summary-cards"></div></section></div>';
+  recent($('#dash-recent'),attendance,{state,api,esc,points,signed,openDialog});
   $$('[data-summary-tab]').forEach(b=>b.onclick=()=>{
     if(b.dataset.summaryTab===state.summaryTab)return;
     state.summaryTab=b.dataset.summaryTab;state.summarySort={...DEFAULT_OVERVIEW_SORT};renderOverview();
@@ -587,7 +599,7 @@ function renderEntry(){
     mountEntryRecords(sem);
     return;
   }
-  $('#content').innerHTML=heading('操行分登记','',isStaff()?'<button type="button" id="import-documents">导入文档</button>':'')+'<form id="entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><button type="button" class="mobile-student-trigger"><span class="trigger-main"><strong>选择学生</strong><small data-picker-count>已选0人</small></span><span class="trigger-action">点击选择 ›</span></button><div class="student-picker-panel"><input id="student-search" placeholder="搜索姓名或学号" aria-label="搜索学生"><div class="selection" style="margin-top:12px"><span id="selected-count">已选0人</span><div><button type="button" id="select-visible">选择搜索结果</button> <button type="button" id="clear-selected">清空</button></div></div><div class="students">'+rows.map(r=>'<label class="student-check" data-search="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></div></section><section class="card"><h2>2. 填写事项</h2>'+manualScoreFields('entry')+recordDateFields('entry','',sem,esc,today())+'<p class="muted">同一人、同一天、同一事由已有记录时，会先提醒，由你核对后决定是否继续。</p><div class="form-footer"><button type="submit" class="primary">核对并提交</button></div></section></div></form>'+entryRecordsHtml();
+  $('#content').innerHTML=heading('操行分登记','',isStaff()?'<button type="button" id="import-documents">导入文档</button>':'')+'<form id="entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><button type="button" class="mobile-student-trigger"><span class="trigger-main"><strong>选择学生</strong><small data-picker-count>已选0人</small></span><span class="trigger-action">点击选择 ›</span></button><div class="student-picker-panel"><input id="student-search" placeholder="搜索姓名或学号" aria-label="搜索学生"><div class="selection" style="margin-top:12px"><span id="selected-count">已选0人</span><div><button type="button" id="select-visible">选择搜索结果</button> <button type="button" id="clear-selected">清空</button></div></div><div class="students">'+rows.map(r=>'<label class="student-check" data-search="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></div></section><section class="card"><h2>2. 填写事项</h2>'+manualScoreFields('entry')+recordDateFields('entry','',sem,esc,today())+'<p class="muted">同一人、同一天、同一事由已有记录时，会先提醒，由你核对后决定是否继续。</p><div class="form-footer"><button type="submit" class="primary">确认登记</button></div></section></div></form>'+entryRecordsHtml();
   const showLatest=mountEntryRecords(sem);
   bindRegistrationTabs($('#content'),'操行分',$('#entry-form'),$('#entry-records'),$('#import-documents'));
   if($('#import-documents'))$('#import-documents').onclick=()=>importDocuments(showLatest);
@@ -600,11 +612,10 @@ function renderEntry(){
   entryForm.onsubmit=e=>{e.preventDefault();busy($('button[type="submit"]',e.target),async()=>{
     if(!entryActive())return;
     const ids=checked().map(i=>i.value);if(!ids.length)throw Error('请至少选择一名学生');
-    const values=Object.fromEntries(new FormData(e.target)),score=readManualScore(e.target),names=rows.filter(s=>ids.includes(s.member_id)).map(s=>s.name);
-    if(!confirm('核对记录\n\n学生：'+names.join('、')+'（'+ids.length+'人）\n事由：'+score.reason+'\n每人分值：'+(score.points>0?'+':'')+score.points+'\n日期：'+values.date+'\n\n确认提交？'))return;
+    const values=Object.fromEntries(new FormData(e.target)),score=readManualScore(e.target);
     const submissionId=state.requestId;
     const result=await withDuplicate((confirmed,duplicateReview)=>entryActive()?api('/records',{semesterId:sem.id,memberIds:ids,...score,date:values.date,submissionId,confirmDuplicate:confirmed,duplicateReview}):null);
-    if(result&&entryActive()){toast('已保存'+result.saved+'条记录'+(result.alreadySaved?'，本次未重复入账':''));state.requestId=newSubmissionId();await showLatest();}
+    if(result&&entryActive()){$('#clear-selected').click();toast('已保存'+result.saved+'条记录'+(result.alreadySaved?'，本次未重复入账':''));state.requestId=newSubmissionId();await showLatest();}
   });};
 }
 function filterHtml(filters,forLogs=false){const students=state.members,users=state.users;return `<form id="filter-form" class="toolbar">${forLogs?`<div><label>操作人</label><select name="operator"><option value="">全部操作人</option>${users.map(u=>`<option value="${esc(u.id)}" ${filters.operator===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></div>`:''}<div><label>学生</label>${state.user.role==='student'?`<input value="${esc(state.user.name)}" disabled>`:`<select name="student"><option value="">全部学生</option>${students.map(r=>`<option value="${esc(r.student_id)}" ${filters.student===r.student_id?'selected':''}>${esc(r.name)} · ${esc(r.student_no)}</option>`).join('')}</select>`}</div>${!forLogs?`<div><label>事由</label><input name="reasonText" maxlength="80" value="${esc(filters.reasonText||'')}" placeholder="输入事由关键词"></div>`:''}<div><label>开始日期</label><input name="from" type="date" value="${esc(filters.from||'')}"></div><div><label>结束日期</label><input name="to" type="date" value="${esc(filters.to||'')}"></div><button class="primary" type="submit">查询</button><button type="button" id="clear-filter">清空</button></form>`;}
@@ -845,7 +856,7 @@ function passwordForm(root){
     finally{if(form.isConnected){controls.forEach(i=>i.disabled=false);form.removeAttribute('aria-busy');button.textContent='保存新密码';}}
   };
 }
-function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.0.6</small></div>');
+function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.0.7</small></div>');
   passwordForm($('#password-root'));const agentTokens=$('#agent-tokens');if(agentTokens)agentTokens.onclick=()=>openAgentTokens({user:state.user,api,esc,dateTime,openDialog,busy,toast});$('#logout').onclick=e=>logoutAccount(e.currentTarget);}
 function offlineState(){$('#offline').hidden=true;}window.addEventListener('online',offlineState);window.addEventListener('offline',offlineState);offlineState();
 async function applyRoleIdentity(identity){

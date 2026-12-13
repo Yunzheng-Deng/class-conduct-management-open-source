@@ -36,6 +36,12 @@ export function createAttendancePage({bindRegistrationTabs,state,api,$,$$,esc,he
       deduction.disabled=!late;deduction.required=late;
       const points=absencePoints(Number(lessons.value));
       $('#'+prefix+'-reason-field',form).hidden=!leave;reason.disabled=!leave;
+      const preview=$('#'+prefix+'-preview',form);
+      if(prefix==='attendance'){
+        preview.hidden=!absent;
+        preview.textContent=points===null?'请填写正整数小节数':'每人扣 '+points+' 分';
+        return;
+      }
       const periodText=periods.value;
       const reasonText=leave?`因${reason.value.trim()||'……'}请假`:attendanceKinds[kind.value];
       $('#'+prefix+'-preview',form).textContent=`记录预览：${reasonText}${periodText?' · '+periodText:''}${absent?(points===null?' · 请填写正整数小节数':' · '+Number(lessons.value)+' 小节 · 每人扣 '+points+' 分'):leave?' · 不扣分':' · 本次扣 '+(deduction.value||'待填写')+' 分'}`;
@@ -46,7 +52,7 @@ export function createAttendancePage({bindRegistrationTabs,state,api,$,$$,esc,he
     const data=Object.fromEntries(new FormData(form));return {kind:data.kind,date:data.date,timeText:data.timeText||'',reason:data.kind==='leave'?data.reason.trim():'',...(data.kind==='absent'?{lessonCount:Number(data.lessonCount)}:{deductionPoints:data.kind==='leave'?0:Number(data.deductionPoints)})};
   }
   function entryHtml(){
-    return '<form id="attendance-entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><button type="button" class="mobile-student-trigger"><span class="trigger-main"><strong>选择学生</strong><small data-picker-count>已选 0 人</small></span><span class="trigger-action">点击选择 ›</span></button><div class="student-picker-panel"><input id="attendance-student-search" type="search" placeholder="搜索姓名或学号" aria-label="搜索待登记学生"><div class="selection" style="margin-top:12px"><span id="attendance-selected">已选 0 人</span><div><button type="button" id="attendance-select-visible">选择搜索结果</button> <button type="button" id="attendance-clear-students">清空</button></div></div><div class="students">'+state.members.map(r=>'<label class="student-check" data-attendance-student="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></div></section><section class="card"><h2>2. 填写事项</h2>'+fields()+'<div class="form-footer"><button type="submit" class="primary">核对并提交</button></div></section></div></form>';
+    return '<form id="attendance-entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><button type="button" class="mobile-student-trigger"><span class="trigger-main"><strong>选择学生</strong><small data-picker-count>已选 0 人</small></span><span class="trigger-action">点击选择 ›</span></button><div class="student-picker-panel"><input id="attendance-student-search" type="search" placeholder="搜索姓名或学号" aria-label="搜索待登记学生"><div class="selection" style="margin-top:12px"><span id="attendance-selected">已选 0 人</span><div><button type="button" id="attendance-select-visible">选择搜索结果</button> <button type="button" id="attendance-clear-students">清空</button></div></div><div class="students">'+state.members.map(r=>'<label class="student-check" data-attendance-student="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></div></section><section class="card"><h2>2. 填写事项</h2>'+fields()+'<div class="form-footer"><button type="submit" class="primary">确认登记</button></div></section></div></form>';
   }
   function bindEntry(){
     const students=state.members,entryUser=state.user,entrySemester=state.semester;
@@ -61,11 +67,10 @@ export function createAttendancePage({bindRegistrationTabs,state,api,$,$$,esc,he
     form.onsubmit=e=>{e.preventDefault();busy($('button[type="submit"]',form),async()=>{
       if(!entryActive())return;
       const memberIds=checked().map(i=>i.value);if(!memberIds.length)throw Error('请至少选择一名学生');
-      const data=values(form),names=students.filter(s=>memberIds.includes(s.member_id)).map(s=>s.name);
-      if(!confirm('核对考勤\n\n学生：'+names.join('、')+'（'+memberIds.length+'人）\n类型：'+attendanceKinds[data.kind]+'\n日期：'+data.date+(data.timeText?'\n时间／课节说明：'+data.timeText:'')+(data.kind==='leave'?'\n缘由：因'+data.reason+'请假':'')+(data.kind==='absent'?'\n旷课：'+data.lessonCount+' 小节，扣 '+absencePoints(data.lessonCount)+' 分／人':data.kind==='leave'?'':'\n本次扣分：'+data.deductionPoints+'分／人')+'\n\n确认提交？'))return;
+      const data=values(form);
       const requestId=submissionId;
       const result=await withOverlap(confirmDuplicate=>entryActive()?api('/attendance',{...data,semesterId:entrySemester,memberIds,submissionId:requestId,confirmDuplicate}):null);
-      if(result&&entryActive()){page=1;await render();toast('已保存 '+result.saved+' 条考勤，操行分已同步');}
+      if(result&&entryActive()){page=1;await render();toast('已保存 '+result.saved+' 条考勤'+(data.kind==='leave'?'':'，操行分已同步'));}
     });};
   }
   function actions(row){

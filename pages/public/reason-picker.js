@@ -28,6 +28,45 @@ export function bindReasonPicker(form,prefix,{api,esc,toast,isAdmin,classKey}){
   const trigger=input?.nextElementSibling;
   if(!input||!trigger||!trigger.matches('.period-toggle'))return;
 
+  const fillReason=item=>{
+    if(!input.isConnected)return;
+    input.value=item.name;
+    if(direction){
+      direction.value=item.group_type;
+      direction.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    if(amount){
+      amount.value=String(Number(item.default_tenths)/10);
+      amount.dispatchEvent(new Event('input',{bubbles:true}));
+      amount.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+
+  };
+
+  const shortcuts=document.createElement('div');
+  const showShortcuts=rows=>{
+    shortcuts.replaceChildren();
+    for(const item of rows.slice(0,4)){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=item.name+' '+formatDefaultPoints(item);
+      button.onclick=()=>fillReason(item);
+      shortcuts.append(button);
+    }
+  };
+  if(prefix==='entry'){
+    shortcuts.className='dash-chips';
+    input.parentElement.after(shortcuts);
+    const previous=cache.get(classKey);
+    if(previous?.until>Date.now())showShortcuts(previous.rows);
+    else api('/common-reasons').then(({rows})=>{
+      if(!input.isConnected||cache.get(classKey)!==previous)return;
+      cache.set(classKey,{rows,until:Date.now()+30000});
+      showShortcuts(rows);
+    }).catch(()=>{/* The full picker offers a retry. */});
+  }
   trigger.onclick=async()=>{
     document.getElementById('reason-picker')?.remove();
     const dialog=document.createElement('dialog');
@@ -40,7 +79,7 @@ export function bindReasonPicker(form,prefix,{api,esc,toast,isAdmin,classKey}){
     const cached=cache.get(key);
     let managing=false,editingId='',loading=!cached||cached.until<Date.now(),loadError='',saving=false;
     let rows=cached?.rows||[];
-    const remember=()=>cache.set(key,{rows,until:Date.now()+30000});
+    const remember=()=>{cache.set(key,{rows,until:Date.now()+30000});showShortcuts(rows);};
     const report=error=>{
       if(error.status===409)cache.delete(key);
       const status=dialog.querySelector('.reason-error');
@@ -54,22 +93,7 @@ export function bindReasonPicker(form,prefix,{api,esc,toast,isAdmin,classKey}){
       dialog.style.top=Math.max(8,Math.min(innerHeight-dialog.offsetHeight-10,box.bottom+8))+'px';
     };
 
-    const applyReason=item=>{
-      if(!input.isConnected)return;
-      input.value=item.name;
-      if(direction){
-        direction.value=item.group_type;
-        direction.dispatchEvent(new Event('change',{bubbles:true}));
-      }
-      if(amount){
-        amount.value=String(Number(item.default_tenths)/10);
-        amount.dispatchEvent(new Event('input',{bubbles:true}));
-        amount.dispatchEvent(new Event('change',{bubbles:true}));
-      }
-      input.dispatchEvent(new Event('input',{bubbles:true}));
-      input.dispatchEvent(new Event('change',{bubbles:true}));
-      dialog.close();
-    };
+    const applyReason=item=>{fillReason(item);dialog.close();};
 
     const renderGroup=(type,label,iconHtml,items)=>{
       if(!items.length){

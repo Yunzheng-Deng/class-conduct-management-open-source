@@ -12,7 +12,7 @@ const passwordHash=hashPassword(password);
 const schema=readFile(new URL('../schema.sql',import.meta.url),'utf8');
 const migration=readFile(new URL('../agent-api-schema.sql',import.meta.url),'utf8');
 const publicDir=fileURLToPath(new URL('../public',import.meta.url));
-const contentTypes={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json'};
+const contentTypes={'.svg':'image/svg+xml','.webp':'image/webp','.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json'};
 
 async function classDb(prefix,upgrade){
   const db=new SQLiteDatabase(':memory:',false),sqlite=db.sqlite;
