@@ -30,10 +30,13 @@
     0 20px 52px rgba(15,42,32,.14),
     0 4px 12px rgba(15,42,32,.05);
 }
+*, *::before, *::after {
+  -webkit-tap-highlight-color: transparent;
+}
 body {
   color: var(--color-text);
   background: #dde8e2;
-  -webkit-tap-highlight-color: rgba(26, 107, 76, .10);
+  -webkit-tap-highlight-color: transparent;
 }
 /* 独立 GPU 合成背景层，替代 background-attachment: fixed，消除滚动重绘 */
 body::before {

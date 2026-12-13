@@ -46,7 +46,7 @@
 .dock-shell .back-hub{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;white-space:nowrap;min-height:36px;padding:6px 12px 6px 8px;border-radius:20px;font-size:13px;font-weight:600;color:var(--mint);background:var(--glass);border:1px solid rgba(255,255,255,.85);box-shadow:0 2px 8px #1846330d}
 .dock-shell .back-hub svg{width:17px;height:17px}
 .dock-shell .page-head>button:last-child{margin-left:auto}
-.dock-shell .sticky-tabs-bar{position:sticky;top:var(--topbar-h,112px);z-index:25;margin:-6px 0 18px;padding:6px 0;background:linear-gradient(180deg,rgba(233,243,239,.92) 0%,rgba(233,243,239,.72) 75%,rgba(233,243,239,0) 100%);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.dock-shell .sticky-tabs-bar{position:sticky;top:var(--topbar-h,112px);z-index:25;margin:-6px 0 18px;padding:6px 0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 .dock-shell .switch-tabs{display:inline-flex;gap:3px;padding:4px;background:#ffffffa6;border:1px solid rgba(255,255,255,.8);border-radius:30px;max-width:100%;box-shadow:0 4px 12px rgba(15,42,32,.05)}
 .dock-shell .switch-tabs button,.dock-shell .fast-feedback{width:auto;border:0;border-radius:28px;background:none;box-shadow:none;color:#46655a;min-height:38px;height:auto;padding:8px 18px;font-size:14px}
 .dock-shell .switch-tabs button:not(:disabled):hover{background:rgba(255,255,255,.62);color:var(--ink)}
