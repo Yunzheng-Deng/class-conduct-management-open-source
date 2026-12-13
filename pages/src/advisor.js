@@ -116,13 +116,23 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
     if(user.role!=='advisor')return;
     if(path==='/api/feedback'&&['GET','POST'].includes(request.method))return;
     if(path==='/api/developer-feedback'&&request.method==='POST')return;
-    if(request.method==='POST'&&['/api/class-report','/api/cadres/manage','/api/records','/api/attendance'].includes(path))return;
+    if(request.method==='POST'&&['/api/class-report','/api/class-report-link','/api/cadres/manage','/api/records','/api/attendance'].includes(path))return;
     if(request.method==='POST'&&/^\/api\/(records|attendance)\/[^/]+$/.test(path))return;
     if(request.method==='GET'&&/^\/api\/attendance\/[^/]+\/history$/.test(path))return;
     if(request.method!=='GET'||!readPaths.has(path))fail(403,'导员可查看班级数据、登记和修改考勤与操行分、导出Excel及管理班干');
   }
-  async function recordExport(env,user,semesterId){
-    const action=JSON.stringify({action:'export_xlsx',classNumber:user.classNumber,semesterId});
+  async function authorizeReportLink(env,{sessionId,userId,classNumber}){
+    const db=store(env);
+    if(!await available(db))return null;
+    const row=await first(db,`SELECT a.*,s.token_hash FROM advisor_sessions s
+      JOIN advisor_accounts a ON a.id=s.advisor_id
+      JOIN advisor_classes c ON c.advisor_id=a.id AND c.class_number=?
+      WHERE s.id=? AND a.id=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='enabled'`,[classNumber,sessionId,userId,now()]);
+    if(!row)return null;
+    return {tokenHash:row.token_hash,user:profile(row,[classNumber],classNumber)};
+  }
+  async function recordExport(env,user,semesterId,actionName='export_xlsx'){
+    const action=JSON.stringify({action:actionName,classNumber:user.classNumber,semesterId});
     await stmt(store(env),'INSERT INTO advisor_audit_logs VALUES (?,?,?,?)',[uuid(),user.id,action,now()]).run();
   }
   async function agentAccount(env,id,classNumber){
@@ -130,5 +140,5 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
       WHERE a.id=? AND c.class_number=? AND a.status='enabled'`,[id,classNumber]);
     return account&&profile(account,[classNumber],classNumber);
   }
-  return {login,authenticate,ownAction,authorize,recordExport,agentAccount};
+  return {login,authenticate,ownAction,authorize,authorizeReportLink,recordExport,agentAccount};
 }

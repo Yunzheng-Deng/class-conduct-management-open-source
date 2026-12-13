@@ -110,7 +110,7 @@ async function requestApi(path,data,method){
   return result;
 }
 async function busy(button,task){const label=button?.textContent;if(button){button.disabled=true;button.textContent='处理中…';}try{return await task();}catch(e){toast(e.message);return null;}finally{if(button?.isConnected){button.disabled=false;button.textContent=label;}}}
-function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/images/system-badge-v1.3.5.webp" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.5</strong></span></div></footer></div>';}
+function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/images/system-badge-v1.3.5.webp" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.6</strong></span></div></footer></div>';}
 const icon=(paths,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`;
 function renderLogin(){resetOverview();
   rememberAdvisorClass('');
@@ -119,7 +119,7 @@ function renderLogin(){resetOverview();
   const eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
   const eyeOff=icon('<path d="m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.7M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a11 11 0 0 0 5.1-1.3M10 10a2.8 2.8 0 0 0 4 4"/>');
   const remembered=lastStudentNo();
-  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/images/system-badge-v1.3.5.webp" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.5</strong></span></div></footer></div>`;
+  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/images/system-badge-v1.3.5.webp" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.6</strong></span></div></footer></div>`;
   const form=$('#login-form'),number=$('#login-no'),password=$('#login-password'),toggle=$('#toggle-login-password'),button=$('#login-submit');
   let autoFilled=false,autoFilledNo='',inputTouched=false;
   loadRememberedLogin().then(saved=>{
@@ -333,22 +333,36 @@ function resetOverview(){
   state.summaryBelowBase=false;
   state.summarySort={...DEFAULT_OVERVIEW_SORT};
 }
+function isElementVisible(el){
+  if(!el)return false;
+  const style=typeof getComputedStyle==='function'?getComputedStyle(el):null;
+  if(style&&(style.display==='none'||style.visibility==='hidden'))return false;
+  const rect=el.getBoundingClientRect();
+  return rect.width>0||rect.height>0;
+}
+function overviewContainer(){
+  const cards=$('#summary-cards'),body=$('#summary-body');
+  if(isElementVisible(cards))return {container:cards,wrap:null};
+  return {container:body,wrap:body?.closest('.table-wrap')||null};
+}
 function rememberOverview(anchor){
-  const body=$('#summary-body'),wrap=body?.closest('.table-wrap');
-  if(!wrap||state.view!=='overview'||state.detailTab||!canBrowseClass())return;
-  const first=anchor||$$('[data-detail]',body).find(b=>b.getBoundingClientRect().top>=0);
+  if(state.view!=='overview'||state.detailTab||!canBrowseClass())return;
+  const {container,wrap}=overviewContainer();
+  if(!container)return;
+  const items=$$('[data-detail]',container);
+  const first=anchor&&container.contains(anchor)?anchor:items.find(b=>b.getBoundingClientRect().top>=0)||items[0];
   overviewPosition={user:state.user,semester:state.semester,student:first?.dataset.detail,
-    offset:first?.getBoundingClientRect().top,top:window.scrollY,left:wrap.scrollLeft,inner:wrap.scrollTop};
+    offset:first?first.getBoundingClientRect().top:null,top:window.scrollY,left:wrap?.scrollLeft||0,inner:wrap?.scrollTop||0};
 }
 function restoreOverview(){
   const pos=overviewPosition;
   overviewPosition=null;
   if(!pos||pos.user!==state.user||pos.semester!==state.semester)return;
-  const body=$('#summary-body'),wrap=body.closest('.table-wrap');
-  wrap.scrollTop=pos.inner;
-  wrap.scrollLeft=pos.left;
-  const anchor=$$('[data-detail]',body).find(b=>b.dataset.detail===pos.student);
-  const top=anchor?window.scrollY+anchor.getBoundingClientRect().top-pos.offset:pos.top;
+  const {container,wrap}=overviewContainer();
+  if(!container)return;
+  if(wrap){wrap.scrollTop=pos.inner;wrap.scrollLeft=pos.left;}
+  const anchor=pos.student?$$('[data-detail]',container).find(b=>b.dataset.detail===pos.student):null;
+  const top=anchor&&Number.isFinite(pos.offset)?Math.max(0,window.scrollY+anchor.getBoundingClientRect().top-pos.offset):pos.top;
   window.scrollTo({top,behavior:'instant'});
 }
 function renderOverview(){const rows=state.members,own=state.user.role==='student',sum=(key)=>rows.reduce((a,r)=>a+Number(r[key]),0);
@@ -831,7 +845,7 @@ function passwordForm(root){
     finally{if(form.isConnected){controls.forEach(i=>i.disabled=false);form.removeAttribute('aria-busy');button.textContent='保存新密码';}}
   };
 }
-function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.0.5</small></div>');
+function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.0.6</small></div>');
   passwordForm($('#password-root'));const agentTokens=$('#agent-tokens');if(agentTokens)agentTokens.onclick=()=>openAgentTokens({user:state.user,api,esc,dateTime,openDialog,busy,toast});$('#logout').onclick=e=>logoutAccount(e.currentTarget);}
 function offlineState(){$('#offline').hidden=true;}window.addEventListener('online',offlineState);window.addEventListener('offline',offlineState);offlineState();
 async function applyRoleIdentity(identity){
@@ -844,7 +858,7 @@ async function applyRoleIdentity(identity){
   await renderShell();toast('班委身份已更新');
 }
 function captureEntryForm(){
-  const form=$('#entry-form, #attendance-entry-form');
+  const form=$('#entry-form, #attendance-entry-form, #feedback-form, #developer-feedback-form');
   if(!form)return null;
   const fields=$$('input[id], select[id], textarea[id]',form).map(field=>[field.id,field.value]);
   const members=new Set($$('input[name="members"]:checked',form).map(field=>field.value));
@@ -855,17 +869,17 @@ function restoreEntryForm(draft){
   if(!form)return;
   for(const [id,value] of draft.fields){
     const field=$('#'+id,form);
-    if(field)field.value=value;
+    if(field){
+      field.value=value;
+      if(field.tagName==='SELECT')field.dispatchEvent(new Event('change',{bubbles:false}));
+    }
   }
-  for(const field of $$('input[name="members"]',form))field.checked=draft.members.has(field.value);
-  $('[data-date-mode]',form)?.dispatchEvent(new Event('change',{bubbles:true}));
-  form.dispatchEvent(new Event('input',{bubbles:true}));
-  if(draft.id==='entry-form'){
-    const search=$('#student-search',form);
-    search.dispatchEvent(new Event('input',{bubbles:true}));
-  }else{
-    const search=$('#attendance-student-search',form);
-    search.dispatchEvent(new Event('input',{bubbles:true}));
+  if(draft.id==='entry-form'||draft.id==='attendance-entry-form'){
+    for(const field of $$('input[name="members"]',form))field.checked=draft.members.has(field.value);
+    $('[data-date-mode]',form)?.dispatchEvent(new Event('change',{bubbles:true}));
+    form.dispatchEvent(new Event('input',{bubbles:true}));
+    const search=$(draft.id==='entry-form'?'#student-search':'#attendance-student-search',form);
+    search?.dispatchEvent(new Event('input',{bubbles:true}));
   }
 }
 function hasUploadDraft(root=$('#content')){

@@ -56,6 +56,12 @@ export function createNavigation({user,view,icon,paths,heading}){
   return {html,management};
 }
 
+export function resolveDragTargetIndex({clientX,rectLeft,rectWidth,count}){
+  if(!rectWidth||count<=0)return -1;
+  const rel=(clientX-rectLeft)/rectWidth;
+  return Math.floor(Math.max(0,Math.min(0.999999,rel))*count);
+}
+
 export function bindNavigation(root,go,signal,previous){
   const menu=root.querySelector('#register-menu'),toggle=root.querySelector('[data-nav="register"]');
   const shade=root.querySelector('.hub-shade'),lens=root.querySelector('.dock-lens');
@@ -85,27 +91,27 @@ export function bindNavigation(root,go,signal,previous){
     const canSlide=()=>Boolean(lens&&!lens.hidden&&currentIndex>=0);
     const setLens=(x,sx=1,sy=1)=>{if(canSlide())lens.style.transform=`translate3d(${x}px, 0, 0) scale(${sx}, ${sy})`;};
     const resetLens=()=>{if(lens)lens.style.transform='';};
-    let dragging=false,moved=false,startX=0,baseX=0;
+    let dragging=false,moved=false,startX=0;
     dock.addEventListener('pointerdown',e=>{
       if(e.button&&e.button!==0)return;
       dragging=true;moved=false;
       startX=e.clientX;
-      baseX=Math.max(0,currentIndex)*slotWidth();
-      dock.classList.add('is-dragging');
-      setLens(baseX,1.03,1.04);
     },{signal});
     dock.addEventListener('pointermove',e=>{
       if(!dragging)return;
       const dx=e.clientX-startX;
       if(!moved&&Math.abs(dx)>4){
         moved=true;
+        dock.classList.add('is-dragging');
         try{dock.setPointerCapture(e.pointerId);}catch{}
       }
       if(!moved)return;
-      const max=dock.clientWidth-slotWidth();
-      const x=Math.max(0,Math.min(max,baseX+dx));
+      const rect=dock.getBoundingClientRect();
+      const sw=rect.width/buttons.length;
+      const max=Math.max(0,rect.width-sw);
+      const x=Math.max(0,Math.min(max,(e.clientX-rect.left)-sw/2));
       setLens(x,1.03,1.04);
-      const hoverIdx=Math.round(x/slotWidth());
+      const hoverIdx=resolveDragTargetIndex({clientX:e.clientX,rectLeft:rect.left,rectWidth:rect.width,count:buttons.length});
       buttons.forEach((el,i)=>el.classList.toggle('is-hovering',i===hoverIdx));
     },{signal});
     const finishDrag=e=>{
@@ -118,8 +124,7 @@ export function bindNavigation(root,go,signal,previous){
       setTimeout(()=>{suppressNextClick=false;},0);
       if(e.type==='pointercancel'){resetLens();return;}
       const rect=dock.getBoundingClientRect();
-      const rel=(e.clientX-rect.left)/rect.width;
-      const idx=Math.floor(Math.max(0,Math.min(0.999,rel))*buttons.length);
+      const idx=resolveDragTargetIndex({clientX:e.clientX,rectLeft:rect.left,rectWidth:rect.width,count:buttons.length});
       const target=buttons[idx];
       if(!target||target===toggle){
         resetLens();

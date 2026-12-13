@@ -966,7 +966,7 @@ async function verifyTicket(secret, token) {
   const jsonText = new TextDecoder().decode(Uint8Array.from(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
   return JSON.parse(jsonText);
 }
-async function buildClassReportResponse(env, db, user, semesterId, format, { recordAudit = true } = {}) {
+async function buildClassReportResponse(env, db, user, semesterId, format, { auditMode = 'direct' } = {}) {
   if (user.role === 'advisor') {
     if (format !== 'xlsx') fail(403, '导员账号仅可导出Excel表格');
   } else admin(user);
@@ -999,9 +999,12 @@ async function buildClassReportResponse(env, db, user, semesterId, format, { rec
   } catch (error) {
     fail(503, error.message || '原表导出未完成，请重试');
   }
-  if (recordAudit) {
-    if (user.role === 'advisor') await advisorAccess.recordExport(env, user, semester.id);
-    else await audit(db, user, 'export', uuid(), 'export', null, { kind: 'original-template', format, semester: semester.id }, '按原表导出考勤操行分记录', null, semester.id).run();
+  if (auditMode === 'direct') {
+    if (user.role === 'advisor') await advisorAccess.recordExport(env, user, semester.id, 'export_xlsx');
+    else await audit(db, user, 'export', uuid(), 'export', null, { kind: 'original-template', format, classNumber: classNumber(user), semester: semester.id }, '按原表导出考勤操行分记录', null, semester.id).run();
+  } else if (auditMode === 'link-download') {
+    if (user.role === 'advisor') await advisorAccess.recordExport(env, user, semester.id, 'export_xlsx_link_downloaded');
+    else await audit(db, user, 'export', uuid(), 'export_link_downloaded', null, { kind: 'original-template-link', format, classNumber: classNumber(user), semester: semester.id, actorRole: user.role }, '通过临时下载链接按原表导出考勤操行分记录', null, semester.id).run();
   }
   const name = encodeURIComponent(`软件技术${classNumber(user)}班考勤操行分记录表-${semester.name}.${format}`);
   return new Response(bytes, { headers: { 'Content-Type': format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${name}`, 'Cache-Control': 'no-store' } });
@@ -1036,26 +1039,27 @@ async function route(request, env, identity) {
     if (parts.length !== 2) fail(403, '下载链接已过期或无效，请重新生成');
     let parsed;
     try { parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { parsed = null; }
-    if (!parsed || !parsed.exp || Date.now() > parsed.exp || parsed.format !== 'xlsx' || !parsed.sid) fail(403, '下载链接已过期或无效，请重新生成');
-    const targetDb = parsed.classNumber === '10002' && env.DB_10002 ? env.DB_10002 : env.DB;
-    const sessionRow = parsed.role === 'advisor'
-      ? await first(env.DB, 'SELECT token_hash,revoked_at,expires_at FROM advisor_sessions WHERE id=?', [parsed.sid])
-      : await first(targetDb, 'SELECT token_hash,revoked_at,expires_at FROM sessions WHERE id=?', [parsed.sid]);
-    if (!sessionRow || sessionRow.revoked_at || sessionRow.expires_at <= now()) fail(403, '下载链接已失效，请重新生成');
-    let payload;
-    try { payload = await verifyTicket(sessionRow.token_hash, rawToken); } catch { payload = null; }
-    if (!payload) fail(403, '下载链接校验失败，请重新生成');
-    const targetUser = payload.role === 'advisor'
-      ? await first(env.DB, "SELECT id,name,status FROM advisor_accounts WHERE id=? AND status='enabled'", [payload.userId])
-      : await first(targetDb, "SELECT id,role,office_name,status FROM users WHERE id=? AND status='enabled'", [payload.userId]);
-    if (!targetUser) fail(403, '账号状态已变更，请重新生成下载链接');
-    if (payload.role === 'advisor') {
-      targetUser.role = 'advisor';
-      targetUser.classNumber = payload.classNumber || '10001';
+    if (!parsed || !parsed.exp || Date.now() > parsed.exp || parsed.format !== 'xlsx' || !parsed.sid || !['10002', '10001'].includes(parsed.classNumber)) fail(403, '下载链接已过期或无效，请重新生成');
+    const targetDb = parsed.classNumber === '10002' ? env.DB_10002 : env.DB;
+    if (!targetDb) fail(503, '所选班级的数据尚未配置');
+    let tokenHash = '', targetUser = null;
+    if (parsed.role === 'advisor') {
+      const verified = await advisorAccess.authorizeReportLink(env, { sessionId: parsed.sid, userId: parsed.userId, classNumber: parsed.classNumber });
+      if (!verified) fail(403, '账号状态或班级授权已变更，请重新生成下载链接');
+      tokenHash = verified.tokenHash;
+      targetUser = verified.user;
     } else {
-      targetUser.classNumber = payload.classNumber || '10001';
+      const sessionRow = await first(targetDb, 'SELECT token_hash,revoked_at,expires_at FROM sessions WHERE id=?', [parsed.sid]);
+      if (!sessionRow || sessionRow.revoked_at || sessionRow.expires_at <= now()) fail(403, '下载链接已失效，请重新生成');
+      tokenHash = sessionRow.token_hash;
+      targetUser = await first(targetDb, "SELECT u.id,s.name,u.role,u.office_name,u.status FROM users u JOIN students s ON s.id=u.student_id WHERE u.id=? AND u.status='enabled' AND u.role='admin'", [parsed.userId]);
+      if (!targetUser) fail(403, '账号状态已变更，请重新生成下载链接');
+      targetUser.classNumber = parsed.classNumber;
     }
-    return buildClassReportResponse(env, targetDb, targetUser, payload.semesterId, 'xlsx', { recordAudit: false });
+    let payload;
+    try { payload = await verifyTicket(tokenHash, rawToken); } catch { payload = null; }
+    if (!payload || payload.role !== parsed.role || payload.userId !== parsed.userId || payload.classNumber !== parsed.classNumber || payload.format !== 'xlsx' || !payload.semesterId) fail(403, '下载链接校验失败，请重新生成');
+    return buildClassReportResponse(env, targetDb, targetUser, payload.semesterId, 'xlsx', { auditMode: 'link-download' });
   }
   const isSecondClass = /(?:^|;\s*)conduct_session=10002\./.test(request.headers.get('cookie') || '');
   let db = isSecondClass ? env.DB_10002 : env.DB;
@@ -1123,21 +1127,29 @@ async function route(request, env, identity) {
     const data = await body(request);
     if (user.role !== 'advisor') admin(user);
     const format = data.format === 'xlsx' ? 'xlsx' : fail(400, '链接下载仅支持 Excel 表格');
-    const sessionRow = user.role === 'advisor'
-      ? await first(env.DB, 'SELECT token_hash FROM advisor_sessions WHERE id=? AND revoked_at IS NULL', [user.session_id])
-      : await first(db, 'SELECT token_hash FROM sessions WHERE id=? AND revoked_at IS NULL', [user.session_id]);
-    if (!sessionRow?.token_hash) fail(401, '登录状态已失效，请重新登录');
-    const semester = await current(db, clean(data.semesterId, '学期ID', 80));
     const cls = classNumber(user);
+    let tokenHash = '';
+    if (user.role === 'advisor') {
+      const verified = await advisorAccess.authorizeReportLink(env, { sessionId: user.session_id, userId: user.id, classNumber: cls });
+      if (!verified) fail(403, '账号状态或班级授权已变更，请重新登录');
+      tokenHash = verified.tokenHash;
+    } else {
+      const sessionRow = await first(db, 'SELECT token_hash FROM sessions WHERE id=? AND revoked_at IS NULL AND expires_at>?', [user.session_id, now()]);
+      if (!sessionRow?.token_hash) fail(401, '登录状态已失效，请重新登录');
+      tokenHash = sessionRow.token_hash;
+    }
+    const semester = await current(db, clean(data.semesterId, '学期ID', 80));
     const payloadJson = JSON.stringify({ sid: user.session_id, userId: user.id, role: user.role, classNumber: cls, semesterId: semester.id, format, exp: Date.now() + 300000 });
     const payloadB64 = btoa(unescape(encodeURIComponent(payloadJson))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const sig = await signTicket(sessionRow.token_hash, payloadB64);
+    const sig = await signTicket(tokenHash, payloadB64);
     const downloadUrl = `${url.origin}/api/class-report-link?token=${encodeURIComponent(payloadB64 + '.' + sig)}`;
+    if (user.role === 'advisor') await advisorAccess.recordExport(env, user, semester.id, 'export_xlsx_link_issued');
+    else await audit(db, user, 'export', uuid(), 'export_link_issued', null, { kind: 'original-template-link', format, classNumber: cls, semester: semester.id, actorRole: user.role }, '生成按原表导出临时下载链接', null, semester.id).run();
     return json({ url: downloadUrl, filename: `软件技术${cls}班考勤操行分记录表-${semester.name}.xlsx`, expiresInSeconds: 300 });
   }
   if(path==='/api/class-report'&&method==='POST'){
     const data=await body(request);
-    return buildClassReportResponse(env, db, user, data.semesterId, data.format, { recordAudit: true });
+    return buildClassReportResponse(env, db, user, data.semesterId, data.format, { auditMode: 'direct' });
   }
   if (path==='/api/attendance'||path.startsWith('/api/attendance/'))return attendanceRoutes.route({request,db,user,path,url});
   if (path === '/api/semesters' && method === 'GET') return json({ rows: await semesterRows(db) });
