@@ -30,6 +30,9 @@
 .bottom-dock [aria-expanded=true] svg{transform:rotate(45deg)}
 .hub-shade{position:fixed;inset:0;background:#0b362b30;z-index:41}
 #register-menu{width:min(350px,calc(100% - 32px));padding:10px;border-radius:28px;bottom:calc(94px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)));max-height:calc(100dvh - 140px);overflow:auto}
+.dock-shell .semester-hub-card{margin-bottom:18px;padding:16px 18px}
+.dock-shell .semester-hub-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.dock-shell .semester-hub-head strong{font-size:15px}
 .hub-grid,.personal-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
 .dock-shell .hub-grid .card{background:none;box-shadow:none;border:none;padding:0;margin:0;backdrop-filter:none}
 .dock-shell .hub-link{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:14px 16px;height:auto;background:var(--glass);border:1px solid white;border-radius:22px;color:inherit;margin:10px 0;box-shadow:0 8px 24px #1846330a}
