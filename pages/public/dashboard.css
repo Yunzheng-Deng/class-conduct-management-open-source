@@ -30,7 +30,7 @@
 .dash-stats strong{font-size:22px;display:block;line-height:1.5;color:white}
 .dash-stack>.card{flex:1}
 .dash-chart{display:flex;flex-direction:column}
-.dash-curve{display:block;width:100%;flex:1;min-height:115px;margin:10px 0 0;color:#069474}
+.shell .dash-curve{display:block;width:100%;height:auto;flex:1;min-height:115px;margin:10px 0 0;color:#069474}
 .dash-bar{display:grid;grid-template-columns:28% 1fr 44px;align-items:center;margin-top:13px;gap:10px}
 .dash-bar i,.dash-bar b{height:9px;display:block;border-radius:16px;background:#dcebe5}
 .dash-bar b{background:#259678}
@@ -80,7 +80,7 @@
  .dash-hero{padding:16px 19px;border-radius:22px}
  .dash-value{font-size:45px}
  .dash-stats strong{font-size:20px}
- .dash-curve{max-height:205px}
+ .shell .dash-curve{max-height:205px}
  .dash-chart{min-height:192px}
  #content .page-head h1{font-size:22px}
  #content .page-head{gap:10px;margin-bottom:14px}
