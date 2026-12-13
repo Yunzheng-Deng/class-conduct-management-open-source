@@ -1,6 +1,6 @@
 .shell.dock-shell{display:block;min-height:100dvh;padding:0;--ink:#123f34;--mint:#087555;--glass:rgba(255,255,255,.72);--gutter:clamp(16px,3vw,72px);color:var(--ink)}
 .dock-shell .workspace{width:100%;max-width:none;padding:0;min-width:0}
-.dock-shell .topbar{display:flex;position:relative;inset:auto;align-items:center;gap:20px;width:100%;margin:0;padding:calc(18px + max(env(safe-area-inset-top),var(--app-safe-top,0px))) var(--gutter) 18px;height:auto;min-height:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
+.dock-shell .topbar{display:flex;position:sticky;top:0;z-index:30;align-items:center;gap:20px;width:100%;margin:0;padding:calc(18px + max(env(safe-area-inset-top),var(--app-safe-top,0px))) var(--gutter) 14px;height:auto;min-height:0;border:0;border-bottom:1px solid rgba(255,255,255,.65);background:linear-gradient(180deg,rgba(226,238,232,.95) 0%,rgba(233,243,239,.86) 100%);box-shadow:0 4px 16px rgba(15,42,32,.04);backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%)}
 .dock-shell .brand{display:flex;align-items:center;gap:10px;margin:0;padding:0;color:inherit;width:auto;text-decoration:none}
 .dock-shell .brand strong{font-size:18px;line-height:1.4;color:inherit}
 .dock-shell .brand small{display:block;font-size:12px;color:#59766b}
@@ -42,7 +42,8 @@
 .dock-shell .back-hub{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;white-space:nowrap;min-height:36px;padding:6px 12px 6px 8px;border-radius:20px;font-size:13px;font-weight:600;color:var(--mint);background:var(--glass);border:1px solid rgba(255,255,255,.85);box-shadow:0 2px 8px #1846330d}
 .dock-shell .back-hub svg{width:17px;height:17px}
 .dock-shell .page-head>button:last-child{margin-left:auto}
-.dock-shell .switch-tabs{display:inline-flex;gap:3px;padding:4px;background:#ffffff80;border-radius:30px;max-width:100%}
+.dock-shell .sticky-tabs-bar{position:sticky;top:var(--topbar-h,112px);z-index:25;margin:-6px 0 18px;padding:6px 0;background:linear-gradient(180deg,rgba(233,243,239,.92) 0%,rgba(233,243,239,.72) 75%,rgba(233,243,239,0) 100%);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.dock-shell .switch-tabs{display:inline-flex;gap:3px;padding:4px;background:#ffffffa6;border:1px solid rgba(255,255,255,.8);border-radius:30px;max-width:100%;box-shadow:0 4px 12px rgba(15,42,32,.05)}
 .dock-shell .switch-tabs button,.dock-shell .fast-feedback{width:auto;border:0;border-radius:28px;background:none;box-shadow:none;color:#46655a;min-height:38px;height:auto;padding:8px 18px;font-size:14px}
 .dock-shell .switch-tabs button:not(:disabled):hover{background:rgba(255,255,255,.62);color:var(--ink)}
 .dock-shell .switch-tabs button[aria-pressed="true"],.dock-shell .switch-tabs button[aria-pressed="true"]:hover,.dock-shell .switch-tabs button[aria-pressed="true"]:focus-visible{background:var(--mint);color:white;box-shadow:0 3px 9px #00674129}
@@ -83,8 +84,8 @@
  .personal-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
 }
 @media(max-width:767px){
- .dock-shell .topbar{padding-block:calc(14px + max(env(safe-area-inset-top),var(--app-safe-top,0px))) 0}
- .dock-shell .content{padding-top:18px;padding-bottom:calc(156px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)))}
+ .dock-shell .topbar{padding-block:calc(14px + max(env(safe-area-inset-top),var(--app-safe-top,0px))) 12px}
+ .dock-shell .content{padding-top:16px;padding-bottom:calc(156px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)))}
  .personal-layout,.hub-grid{grid-template-columns:minmax(0,1fr);gap:16px}
  .dock-shell .page-head{gap:8px;margin-bottom:16px}
  .dock-shell .page-head h1{font-size:23px}
@@ -110,13 +111,11 @@
 .dock-shell .content :is(input,button,textarea,select){scroll-margin-bottom:calc(140px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)))}
 .dock-shell .bottom-dock,.dock-shell .bottom-dock *,.dock-shell .topbar,.dock-shell .switch-tabs,.dock-shell button,.dock-shell .hub-link,.dock-shell .metric,.login-page .login-card-brand,.login-page .login-options,.login-page .login-band-bottom,.login-page .login-internal-note{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .login-page .login-band-top{padding-top:max(env(safe-area-inset-top),var(--app-safe-top,0px))}
-.login-page .login-band-bottom{padding-bottom:max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px))}
+.login-page .login-band-bottom{min-height:calc(96px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,22px)));flex:0 0 auto;padding:18px 24px calc(32px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,22px)));align-items:flex-start}
 @media(max-width:767px){
- .dock-shell .page-head:has([data-register]) .switch-tabs{order:3;width:100%}
- .dock-shell [data-register]{flex:1}
- .dock-shell .page-head:has([data-register]) p{display:none}
- .dock-shell .page-head:has([data-summary-tab]) .switch-tabs{order:3;width:100%}
- .dock-shell [data-summary-tab]{flex:1}
+ .dock-shell .sticky-tabs-bar{margin:-4px 0 14px}
+ .dock-shell .sticky-tabs-bar .switch-tabs{display:flex;width:100%}
+ .dock-shell .sticky-tabs-bar .switch-tabs button{flex:1}
  .dock-shell .summary-wrap,.dock-shell .users-wrap{display:none}
  .dock-shell .summary-cards,.dock-shell .users-cards{display:flex;flex-direction:column;gap:10px}
  .dock-shell .user-card-badges{display:flex;gap:6px;flex-shrink:0}
