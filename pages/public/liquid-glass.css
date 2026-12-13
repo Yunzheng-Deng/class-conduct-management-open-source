@@ -99,8 +99,7 @@ body::before {
 }
 .shell .topbar #semester-picker,.shell .topbar #class-picker { background-color: transparent; color: #13221d; }
 .shell #semester-status { background: rgba(26, 107, 76, .13); color: #14533a; border: 1px solid rgba(255,255,255,.65); border-radius: 8px; font-weight: 600; }
-.shell .identity { border-radius: 18px; color: #13221d; }
-.shell .identity:hover,.shell .identity[aria-current="page"] { background: rgba(248,252,250,.68); color: #13221d; }
+.shell .identity { border-radius: 18px; color: #13221d; cursor: default; }
 .shell .user-avatar { background: linear-gradient(145deg, #1d6f4e, #134a34); border: 1px solid rgba(255,255,255,.72); color: #f4faf7; font-weight: 700; }
 .shell .content { padding-top: 30px; }
 .shell .card,.shell .metric { border-radius: 26px; }

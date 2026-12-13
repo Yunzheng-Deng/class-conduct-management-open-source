@@ -5,19 +5,27 @@ export function navigation(user){
   const manager=canManageCadres(user);
   const groups=admin?[
     ['班级管理',['users','cadres','semesters']],
-    ['数据与反馈',['logs','exports','feedback']]
+    ['数据与反馈',['logs','exports','feedback']],
+    ['个人与账号',['settings']]
   ]:advisor?[
-    ['班级数据',['exports']],['问题与建议',['feedback']]
+    ['班级数据',['exports']],
+    ['问题与建议',['feedback']],
+    ['个人与账号',['settings']]
   ]:manager?[
-    ['班级管理',['cadres']],['问题与建议',['feedback']]
-  ]:[];
+    ['班级管理',['cadres']],
+    ['问题与建议',['feedback']],
+    ['个人与账号',['settings']]
+  ]:[
+    ['问题与建议',['feedback']],
+    ['个人与账号',['settings']]
+  ];
   const items=advisor?['overview','notice','register','cadres','manage']:
-    user.role==='student'?['mine','notice','feedback']:
-    ['mine','overview','register','notice',manager?'manage':'feedback'];
+    user.role==='student'?['mine','notice','manage']:
+    ['mine','overview','register','notice','manage'];
   const names={mine:'我的',overview:'班级汇总',notice:items.length===3?'操行分公示':'公示',
     register:'登记',manage:'管理',feedback:'反馈',cadres:'班委管理',users:'名单与账号',
     semesters:'学期管理',logs:'修订日志',exports:advisor?'数据导出':'导出与备份',
-    entry:'操行分登记',attendance:'考勤登记'};
+    settings:'个人设置',entry:'操行分登记',attendance:'考勤登记'};
   const groupItems=groups.flatMap(([,ids])=>ids);
   function active(view){
     if(view==='developerFeedback')view='feedback';
@@ -34,6 +42,7 @@ export function createNavigation({user,view,icon,paths,heading}){
   const descriptions={cadres:'查看或调整班委职位',users:'名单导入与账号设置',semesters:'当前学期和历史档案',
     logs:'查看每笔修改与作废',exports:user.role==='advisor'?'按原表下载 Excel':'导出公示表、明细与备份',
     feedback:user.role==='admin'?'处理班级反馈或联系开发者':'联系班长或开发者',
+    settings:'修改密码与退出登录',
     attendance:'请假、旷课、迟到',entry:'加分、扣分与常用事由'};
   const link=id=>`<button type="button" data-nav="${id}" class="hub-link"><i>${icon(paths[id])}</i><span><strong>${names[id]}</strong><small>${descriptions[id]}</small></span>${icon('<path d="m9 5 7 7-7 7"/>')}</button>`;
   const management=()=>heading('管理中心','')+'<div class="hub-grid">'+groups.map(([name,ids])=>
