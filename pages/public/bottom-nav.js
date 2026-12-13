@@ -50,6 +50,10 @@ export function createNavigation({user,view,icon,paths,heading}){
 export function bindNavigation(root,go,signal,previous){
   const menu=root.querySelector('#register-menu'),toggle=root.querySelector('[data-nav="register"]');
   const shade=root.querySelector('.hub-shade'),lens=root.querySelector('.dock-lens');
+  const dock=root.querySelector('.bottom-dock');
+  const buttons=dock?[...dock.querySelectorAll('button[data-nav]')]:[];
+  const currentIndex=buttons.findIndex(b=>b.getAttribute('aria-current')==='page');
+  let suppressNextClick=false;
   if(previous&&lens&&!lens.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     const dx=previous.left-lens.getBoundingClientRect().left;
     if(dx)lens.animate?.([{translate:dx+'px'},{translate:'0px'}],{duration:300,easing:'cubic-bezier(.2,.8,.2,1)'});
@@ -60,16 +64,71 @@ export function bindNavigation(root,go,signal,previous){
     toggle.setAttribute('aria-expanded','false');
     if(focus)toggle.focus({preventScroll:true});
   }
+  function toggleRegisterMenu(){
+    if(!menu)return;
+    if(!menu.hidden){close(false);return;}
+    menu.hidden=shade.hidden=false;
+    toggle.setAttribute('aria-expanded','true');
+    menu.querySelector('button').focus({preventScroll:true});
+  }
+  if(dock&&buttons.length){
+    const slotWidth=()=>dock.clientWidth/buttons.length;
+    const canSlide=()=>Boolean(lens&&!lens.hidden&&currentIndex>=0);
+    const setLens=(x,sx=1,sy=1)=>{if(canSlide())lens.style.transform=`translate3d(${x}px, 0, 0) scale(${sx}, ${sy})`;};
+    const resetLens=()=>{if(lens)lens.style.transform='';};
+    let dragging=false,moved=false,startX=0,baseX=0;
+    dock.addEventListener('pointerdown',e=>{
+      if(e.button&&e.button!==0)return;
+      dragging=true;moved=false;
+      startX=e.clientX;
+      baseX=Math.max(0,currentIndex)*slotWidth();
+      dock.classList.add('is-dragging');
+      setLens(baseX,1.03,1.04);
+    },{signal});
+    dock.addEventListener('pointermove',e=>{
+      if(!dragging)return;
+      const dx=e.clientX-startX;
+      if(!moved&&Math.abs(dx)>4){
+        moved=true;
+        try{dock.setPointerCapture(e.pointerId);}catch{}
+      }
+      if(!moved)return;
+      const max=dock.clientWidth-slotWidth();
+      const x=Math.max(0,Math.min(max,baseX+dx));
+      setLens(x,1.03,1.04);
+      const hoverIdx=Math.round(x/slotWidth());
+      buttons.forEach((el,i)=>el.classList.toggle('is-hovering',i===hoverIdx));
+    },{signal});
+    const finishDrag=e=>{
+      if(!dragging)return;
+      dragging=false;
+      dock.classList.remove('is-dragging');
+      buttons.forEach(el=>el.classList.remove('is-hovering'));
+      if(!moved){resetLens();return;}
+      suppressNextClick=true;
+      setTimeout(()=>{suppressNextClick=false;},0);
+      if(e.type==='pointercancel'){resetLens();return;}
+      const rect=dock.getBoundingClientRect();
+      const rel=(e.clientX-rect.left)/rect.width;
+      const idx=Math.floor(Math.max(0,Math.min(0.999,rel))*buttons.length);
+      const target=buttons[idx];
+      if(!target||target===toggle){
+        resetLens();
+        if(target===toggle)toggleRegisterMenu();
+        return;
+      }
+      if(idx===currentIndex){close();resetLens();return;}
+      close();
+      go(target.dataset.nav,target.dataset.category);
+    };
+    dock.addEventListener('pointerup',finishDrag,{signal});
+    dock.addEventListener('pointercancel',finishDrag,{signal});
+  }
   root.addEventListener('click',event=>{
+    if(suppressNextClick){suppressNextClick=false;return;}
     const b=event.target.closest('button[data-nav]');
     if(!b){close();return;}
-    if(b===toggle){
-      if(!menu.hidden){close(false);return;}
-      menu.hidden=shade.hidden=false;
-      toggle.setAttribute('aria-expanded','true');
-      menu.querySelector('button').focus({preventScroll:true});
-      return;
-    }
+    if(b===toggle){toggleRegisterMenu();return;}
     close();
     go(b.dataset.nav,b.dataset.category);
   },{signal});

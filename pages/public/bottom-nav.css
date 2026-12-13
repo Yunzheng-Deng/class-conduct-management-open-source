@@ -9,23 +9,27 @@
 .dock-shell .content{width:100%;max-width:none;margin:0;padding:14px var(--gutter) calc(152px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)))}
 .dock-shell [hidden]{display:none!important}
 .dock-shell .bottom-dock,#register-menu{position:fixed;left:50%;transform:translateX(-50%);background:linear-gradient(145deg,rgba(255,255,255,.92),rgba(247,253,248,.76));border:1px solid #fff;box-shadow:0 10px 34px #0f422621,0 1px 4px #10322012,inset 0 1px 3px white;backdrop-filter:blur(26px) saturate(135%);-webkit-backdrop-filter:blur(26px) saturate(135%);z-index:42}
-.dock-shell .bottom-dock{display:grid;grid-template-columns:repeat(var(--slots),minmax(0,1fr));width:min(590px,calc(100% - 24px));height:74px;border-radius:48px;bottom:calc(16px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)))}
+.dock-shell .bottom-dock{display:grid;grid-template-columns:repeat(var(--slots),minmax(0,1fr));width:min(590px,calc(100% - 24px));height:60px;border-radius:999px;bottom:calc(16px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)));touch-action:none;cursor:grab}
+.dock-shell .bottom-dock.is-dragging{cursor:grabbing}
 .dock-shell .bottom-dock[style*="--slots:3"]{width:min(430px,calc(100% - 24px))}
-.bottom-dock .dock-lens{position:absolute;top:-4px;left:0;transform:translateX(calc(var(--pos)*100%));width:calc(100% / var(--slots));height:calc(100% + 8px);border-radius:48px;border:1px solid #fff;background:linear-gradient(155deg,#ffffffee,#ecfaf67a 65%,#fff9);box-shadow:inset 0 -3px 5px #fff,0 0 0 1px #26785d1a,0 5px 15px #15654824;pointer-events:none}
-.dock-shell .bottom-dock button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;position:relative;padding:0;min-width:0;height:100%;background:none;border:0;border-radius:40px;box-shadow:none;color:#405f54;font-weight:500;transform:none}
-.dock-shell .bottom-dock button span{font-size:13px;line-height:18px;white-space:nowrap}
+.bottom-dock .dock-lens{position:absolute;top:4px;left:3px;transform:translate3d(calc(var(--pos) * (100% + 6px)),0,0);width:calc((100% / var(--slots)) - 6px);height:calc(100% - 8px);border-radius:999px;border:1.5px solid rgba(255,255,255,.98);background:radial-gradient(120% 90% at 28% 14%,rgba(255,255,255,.94),rgba(255,255,255,.22) 52%,rgba(196,240,222,.42) 100%),linear-gradient(155deg,rgba(255,255,255,.72),rgba(226,246,237,.42));box-shadow:inset 0 2px 3px rgba(255,255,255,1),inset 0 -3px 5px rgba(17,102,72,.12),0 8px 20px rgba(15,90,62,.20),0 0 0 1px rgba(20,108,76,.10);backdrop-filter:blur(10px) saturate(180%);-webkit-backdrop-filter:blur(10px) saturate(180%);transform-origin:center center;will-change:transform;transition:transform 300ms cubic-bezier(.22,1.22,.36,1),box-shadow 180ms ease;pointer-events:none}
+.dock-shell .bottom-dock.is-dragging .dock-lens{transition:none;box-shadow:inset 0 2.5px 5px rgba(255,255,255,1),inset 0 -4px 8px rgba(17,102,72,.18),0 12px 26px rgba(15,90,62,.26),0 0 0 1.5px rgba(255,255,255,.98)}
+.dock-shell .bottom-dock button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;position:relative;z-index:1;padding:0;min-width:0;height:100%;background:none;border:0;border-radius:40px;box-shadow:none;color:#405f54;font-weight:500;transform:none;transition:color .14s ease,transform .14s ease}
+.dock-shell .bottom-dock button span{font-size:11.5px;line-height:15px;white-space:nowrap}
 .dock-shell .bottom-dock button:is(:hover,[aria-current],[data-nav=register]){color:var(--mint);font-weight:700}
+.dock-shell .bottom-dock.is-dragging button.is-hovering{transform:scale(1.06);color:var(--mint);font-weight:700}
 .dock-shell .bottom-dock button:not(:disabled):hover{background:none;border-color:transparent}
 .dock-shell .bottom-dock button:focus,.dock-shell .bottom-dock button:focus-visible{outline:none}
 .dock-shell .bottom-dock button:focus-visible:not([data-nav=register]){box-shadow:inset 0 0 0 2px rgba(8,117,85,.28)}
 .dock-shell .bottom-dock [data-nav=register]:focus-visible i{box-shadow:inset 0 2px 3px #fffc,0 0 0 3px rgba(8,117,85,.25),0 5px 14px #0f654a40}
 .bottom-dock i,.hub-link i{display:grid;place-items:center}
-.bottom-dock svg,.hub-link svg,.fast-feedback svg{width:22px;height:22px}
-.bottom-dock [data-nav=register] i{width:54px;height:54px;margin-top:-18px;border-radius:50%;background:linear-gradient(145deg,#27ac87,#006949);box-shadow:inset 0 2px 3px #fffc,0 5px 14px #0f654a40;border:1px solid white;color:white}
-.bottom-dock [data-nav=register] svg{width:27px;height:27px;transition:transform .2s}
+.bottom-dock svg{width:19px;height:19px}
+.hub-link svg,.fast-feedback svg{width:22px;height:22px}
+.bottom-dock [data-nav=register] i{width:42px;height:42px;margin-top:-10px;border-radius:50%;background:linear-gradient(145deg,#27ac87,#006949);box-shadow:inset 0 2px 3px #fffc,0 5px 14px #0f654a40;border:1px solid white;color:white}
+.bottom-dock [data-nav=register] svg{width:22px;height:22px;transition:transform .2s}
 .bottom-dock [aria-expanded=true] svg{transform:rotate(45deg)}
 .hub-shade{position:fixed;inset:0;background:#0b362b30;z-index:41}
-#register-menu{width:min(350px,calc(100% - 32px));padding:10px;border-radius:28px;bottom:calc(116px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)));max-height:calc(100dvh - 140px);overflow:auto}
+#register-menu{width:min(350px,calc(100% - 32px));padding:10px;border-radius:28px;bottom:calc(94px + max(env(safe-area-inset-bottom),var(--app-safe-bottom,0px)));max-height:calc(100dvh - 140px);overflow:auto}
 .hub-grid,.personal-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
 .dock-shell .hub-grid .card{background:none;box-shadow:none;border:none;padding:0;margin:0;backdrop-filter:none}
 .dock-shell .hub-link{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:14px 16px;height:auto;background:var(--glass);border:1px solid white;border-radius:22px;color:inherit;margin:10px 0;box-shadow:0 8px 24px #1846330a}
@@ -90,7 +94,7 @@
  .dock-shell .page-head{gap:8px;margin-bottom:16px}
  .dock-shell .page-head h1{font-size:23px}
  .dock-shell .switch-tabs button,.dock-shell .fast-feedback{padding:7px 11px;font-size:13px}
- .dock-shell .bottom-dock button span{font-size:12px}
+ .dock-shell .bottom-dock button span{font-size:11px}
  .dock-shell .personal-stats{flex-direction:row;padding:16px 8px;gap:2px}
  .personal-stats>div{flex-direction:column;font-size:13px;gap:4px}
  .score-hero{padding:20px}
@@ -140,7 +144,7 @@
  .dock-shell .attendance-entry-layout .student-picker-panel{display:none}
 }
 @media(max-height:480px){
- .dock-shell .bottom-dock{height:56px;bottom:calc(6px + env(safe-area-inset-bottom))}
- .bottom-dock [data-nav=register] i{height:42px;width:42px}
- #register-menu{bottom:calc(86px + env(safe-area-inset-bottom));max-height:calc(100dvh - 100px - env(safe-area-inset-bottom))}
+ .dock-shell .bottom-dock{height:52px;bottom:calc(6px + env(safe-area-inset-bottom))}
+ .bottom-dock [data-nav=register] i{height:38px;width:38px;margin-top:-8px}
+ #register-menu{bottom:calc(78px + env(safe-area-inset-bottom));max-height:calc(100dvh - 100px - env(safe-area-inset-bottom))}
 }
