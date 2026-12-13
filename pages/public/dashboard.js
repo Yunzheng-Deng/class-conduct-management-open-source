@@ -88,9 +88,9 @@ function management(root,user){
   const grid=root.querySelector('.hub-grid');
   const items=[...grid.querySelectorAll('.hub-link')];
   const account=items.find(el=>el.dataset.nav==='settings');
+  const term=items.find(el=>el.dataset.nav==='termSwitch');
   const feedback=items.find(el=>el.dataset.nav==='feedback');
-  const tools=items.filter(el=>el!==account&&el!==feedback);
-  const term=root.querySelector('.semester-hub-card');
+  const tools=items.filter(el=>el!==account&&el!==term&&el!==feedback);
   grid.innerHTML='<section class="card"><h2>个人与账号</h2></section><section class="card"><h2>'+(tools.length?(user.role==='advisor'?'班级数据':'班级管理'):'反馈')+'</h2></section>';
   account.querySelector('strong').textContent=user.name;
   feedback.querySelector('strong').textContent='反馈';

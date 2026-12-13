@@ -111,7 +111,7 @@ async function requestApi(path,data,method){
   return result;
 }
 async function busy(button,task){const label=button?.textContent;if(button){button.disabled=true;button.textContent='处理中…';}try{return await task();}catch(e){toast(e.message);return null;}finally{if(button?.isConnected){button.disabled=false;button.textContent=label;}}}
-function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.9</strong></span></div></footer></div>';}
+function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.1.0</strong></span></div></footer></div>';}
 const icon=(paths,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`;
 function renderLogin(){resetOverview();
   rememberAdvisorClass('');
@@ -120,7 +120,7 @@ function renderLogin(){resetOverview();
   const eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
   const eyeOff=icon('<path d="m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.7M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a11 11 0 0 0 5.1-1.3M10 10a2.8 2.8 0 0 0 4 4"/>');
   const remembered=lastStudentNo();
-  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.0.9</strong></span></div></footer></div>`;
+  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.1.0</strong></span></div></footer></div>`;
   const form=$('#login-form'),number=$('#login-no'),password=$('#login-password'),toggle=$('#toggle-login-password'),button=$('#login-submit');
   let autoFilled=false,autoFilledNo='',inputTouched=false;
   loadRememberedLogin().then(saved=>{
@@ -238,6 +238,7 @@ navPaths.register='<path d="M4 12h16M12 4v16"/>';
 navPaths.developerFeedback=navPaths.feedback;
 navPaths.attendance='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18m-11 5 2 2 5-5"/>';
 navPaths.settings='<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>';
+navPaths.termSwitch=navPaths.semesters;
 async function logoutAccount(button){await busy(button,async()=>{await api('/logout',{});state.user=null;renderLogin();});}
 async function renderShell(){
   const previous=$('.bottom-dock .dock-lens:not([hidden])')?.getBoundingClientRect();
@@ -310,16 +311,9 @@ function archivedNotice(){const sem=selectedSemester();return sem?.status==='arc
 async function renderContent({silent=false}={}){const seq=++renderSequence,root=$('#content');root.dataset.page=state.detailTab?'detail':state.view;if(!silent)root.innerHTML='<div class="loading">正在读取数据…</div>';try{
   if(state.view==='manage'){
     const sem=selectedSemester();
-    const semCard='<section class="card semester-hub-card"><div class="semester-hub-head"><label for="semester-picker"><strong>查看学期</strong></label><span id="semester-status">'+(sem.status==='archived'?'已归档':'当前学期')+'</span></div><select id="semester-picker" aria-label="切换查看学期">'+state.semesters.map(s=>'<option value="'+esc(s.id)+'" '+(state.semester===s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></section>';
-    root.innerHTML=createNavigation({user:state.user,view:'manage',icon,paths:navPaths,heading}).management().replace('<div class="hub-grid">',semCard+'<div class="hub-grid">');
+    const termLabel=sem?(sem.name+' · '+(sem.status==='archived'?'已归档':'当前学期')):'';
+    root.innerHTML=createNavigation({user:state.user,view:'manage',icon,paths:navPaths,heading,termLabel}).management();
     management(root,state.user);
-    $('#semester-picker',root).onchange=e=>{
-      resetOverview();readCache.clear();state.semester=e.target.value;state.detailTab=null;state.page=1;state.filters={};state.logsPage=1;
-      const cur=selectedSemester();
-      $('#current-term').textContent=cur.name;
-      $('#semester-status',root).textContent=cur.status==='archived'?'已归档':'当前学期';
-      toast('已切换至 '+cur.name);
-    };
     return;
   }
   if(state.view==='attendance')return await renderAttendance(undefined,loadMembers());
@@ -328,7 +322,7 @@ async function renderContent({silent=false}={}){const seq=++renderSequence,root=
     const rows=await loadMembers();if(seq!==renderSequence)return;state.members=rows;
   }
   if(seq!==renderSequence)return;
-  await ({mine:renderMine,feedback:renderFeedback,developerFeedback:renderDeveloperFeedback,notice:()=>renderNotice(true),overview:renderOverview,entry:renderEntry,logs:renderLogs,users:renderUsers,cadres:renderCadres,semesters:renderSemesters,exports:renderExports,settings:renderSettings}[state.view]||renderOverview)();
+  await ({mine:renderMine,feedback:renderFeedback,developerFeedback:renderDeveloperFeedback,notice:()=>renderNotice(true),overview:renderOverview,entry:renderEntry,logs:renderLogs,users:renderUsers,cadres:renderCadres,semesters:renderSemesters,exports:renderExports,settings:renderSettings,termSwitch:renderTermSwitch}[state.view]||renderOverview)();
 }catch(e){
   if(seq!==renderSequence||!root.isConnected)return;
   root.innerHTML=notice(e.message,'error')+'<button type="button" class="primary" id="retry-content">重新读取</button>';
@@ -856,7 +850,27 @@ function passwordForm(root){
     finally{if(form.isConnected){controls.forEach(i=>i.disabled=false);form.removeAttribute('aria-busy');button.textContent='保存新密码';}}
   };
 }
-function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.0.9</small></div>');
+function renderTermSwitch(){
+  const root=$('#content');
+  const rows=state.semesters.map(s=>{
+    const active=s.id===state.semester;
+    const statusText=s.status==='archived'?'已归档':'当前学期';
+    const range=s.start_date&&s.end_date?` · ${s.start_date} 至 ${s.end_date}`:'';
+    return `<button type="button" class="hub-link${active?' is-selected':''}" data-term-id="${esc(s.id)}" aria-pressed="${active}"><i>${icon(navPaths.semesters)}</i><span><strong>${esc(s.name)}</strong><small>${statusText}${esc(range)}</small></span>${active?'<b style="color:var(--mint);font-size:13px;white-space:nowrap">当前查看 ✓</b>':icon('<path d="m9 5 7 7-7 7"/>')}</button>`;
+  }).join('');
+  root.innerHTML=heading('切换学期','选择要查看的当前或历史学期。')+`<div class="card">${rows||'<div class="empty">暂无学期数据</div>'}</div>`;
+  $$('[data-term-id]',root).forEach(btn=>btn.onclick=()=>{
+    const id=btn.dataset.termId;
+    if(id===state.semester)return;
+    resetOverview();readCache.clear();state.semester=id;state.detailTab=null;state.page=1;state.filters={};state.logsPage=1;
+    const cur=selectedSemester();
+    const termEl=$('#current-term');
+    if(termEl)termEl.textContent=cur.name;
+    renderTermSwitch();
+    toast('已切换至 '+cur.name);
+  });
+}
+function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.1.0</small></div>');
   passwordForm($('#password-root'));const agentTokens=$('#agent-tokens');if(agentTokens)agentTokens.onclick=()=>openAgentTokens({user:state.user,api,esc,dateTime,openDialog,busy,toast});$('#logout').onclick=e=>logoutAccount(e.currentTarget);}
 function offlineState(){$('#offline').hidden=true;}window.addEventListener('online',offlineState);window.addEventListener('offline',offlineState);offlineState();
 async function applyRoleIdentity(identity){
