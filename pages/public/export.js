@@ -5,6 +5,12 @@ const safeCellText = value => {
   return /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
 };
 export function download(blob, name) {
+  if (typeof window !== 'undefined' && window.YunBanJiDownload?.saveBase64File) {
+    const reader = new FileReader();
+    reader.onloadend = () => window.YunBanJiDownload.saveBase64File(String(reader.result || ''), name, blob?.type || 'application/octet-stream');
+    reader.readAsDataURL(blob);
+    return;
+  }
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
