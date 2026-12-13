@@ -1031,17 +1031,30 @@ async function route(request, env, identity) {
     return await advisorAccess.login(request,env,data)||login(request,env,data);
   }
   if (path === '/api/class-report-link' && method === 'GET') {
-    const secret = env.SETUP_KEY || env.ADVISOR_LOGIN_SECRET;
-    if (!secret) fail(503, '当前服务未配置下载签名密钥');
+    const rawToken = String(url.searchParams.get('token') || '');
+    const parts = rawToken.split('.');
+    if (parts.length !== 2) fail(403, '下载链接已过期或无效，请重新生成');
+    let parsed;
+    try { parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { parsed = null; }
+    if (!parsed || !parsed.exp || Date.now() > parsed.exp || parsed.format !== 'xlsx' || !parsed.sid) fail(403, '下载链接已过期或无效，请重新生成');
+    const targetDb = parsed.classNumber === '10002' && env.DB_10002 ? env.DB_10002 : env.DB;
+    const sessionRow = parsed.role === 'advisor'
+      ? await first(env.DB, 'SELECT token_hash,revoked_at,expires_at FROM advisor_sessions WHERE id=?', [parsed.sid])
+      : await first(targetDb, 'SELECT token_hash,revoked_at,expires_at FROM sessions WHERE id=?', [parsed.sid]);
+    if (!sessionRow || sessionRow.revoked_at || sessionRow.expires_at <= now()) fail(403, '下载链接已失效，请重新生成');
     let payload;
-    try { payload = await verifyTicket(secret, url.searchParams.get('token')); } catch { payload = null; }
-    if (!payload || !payload.exp || Date.now() > payload.exp || payload.format !== 'xlsx') fail(403, '下载链接已过期或无效，请重新生成');
-    const targetDb = payload.classNumber === '10002' && env.DB_10002 ? env.DB_10002 : env.DB;
+    try { payload = await verifyTicket(sessionRow.token_hash, rawToken); } catch { payload = null; }
+    if (!payload) fail(403, '下载链接校验失败，请重新生成');
     const targetUser = payload.role === 'advisor'
-      ? { id: payload.userId, role: 'advisor', name: payload.name || '导员', status: 'enabled', classNumber: payload.classNumber }
+      ? await first(env.DB, "SELECT id,name,status FROM advisor_accounts WHERE id=? AND status='enabled'", [payload.userId])
       : await first(targetDb, "SELECT id,student_no,name,role,office_name,status FROM users WHERE id=? AND status='enabled'", [payload.userId]);
     if (!targetUser) fail(403, '账号状态已变更，请重新生成下载链接');
-    if (targetUser.role !== 'advisor') targetUser.classNumber = payload.classNumber || '10001';
+    if (payload.role === 'advisor') {
+      targetUser.role = 'advisor';
+      targetUser.classNumber = payload.classNumber || '10001';
+    } else {
+      targetUser.classNumber = payload.classNumber || '10001';
+    }
     return buildClassReportResponse(env, targetDb, targetUser, payload.semesterId, 'xlsx', { recordAudit: false });
   }
   const isSecondClass = /(?:^|;\s*)conduct_session=10002\./.test(request.headers.get('cookie') || '');
@@ -1110,13 +1123,15 @@ async function route(request, env, identity) {
     const data = await body(request);
     if (user.role !== 'advisor') admin(user);
     const format = data.format === 'xlsx' ? 'xlsx' : fail(400, '链接下载仅支持 Excel 表格');
-    const secret = env.SETUP_KEY || env.ADVISOR_LOGIN_SECRET;
-    if (!secret) fail(503, '当前服务未配置下载签名密钥');
+    const sessionRow = user.role === 'advisor'
+      ? await first(env.DB, 'SELECT token_hash FROM advisor_sessions WHERE id=? AND revoked_at IS NULL', [user.session_id])
+      : await first(db, 'SELECT token_hash FROM sessions WHERE id=? AND revoked_at IS NULL', [user.session_id]);
+    if (!sessionRow?.token_hash) fail(401, '登录状态已失效，请重新登录');
     const semester = await current(db, clean(data.semesterId, '学期ID', 80));
     const cls = classNumber(user);
-    const payloadJson = JSON.stringify({ userId: user.id, role: user.role, name: user.name, classNumber: cls, semesterId: semester.id, format, exp: Date.now() + 300000 });
+    const payloadJson = JSON.stringify({ sid: user.session_id, userId: user.id, role: user.role, classNumber: cls, semesterId: semester.id, format, exp: Date.now() + 300000 });
     const payloadB64 = btoa(unescape(encodeURIComponent(payloadJson))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const sig = await signTicket(secret, payloadB64);
+    const sig = await signTicket(sessionRow.token_hash, payloadB64);
     const downloadUrl = `${url.origin}/api/class-report-link?token=${encodeURIComponent(payloadB64 + '.' + sig)}`;
     return json({ url: downloadUrl, filename: `软件技术${cls}班考勤操行分记录表-${semester.name}.xlsx`, expiresInSeconds: 300 });
   }
