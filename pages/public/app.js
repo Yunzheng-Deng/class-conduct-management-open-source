@@ -110,7 +110,7 @@ async function requestApi(path,data,method){
   return result;
 }
 async function busy(button,task){const label=button?.textContent;if(button){button.disabled=true;button.textContent='处理中…';}try{return await task();}catch(e){toast(e.message);return null;}finally{if(button?.isConnected){button.disabled=false;button.textContent=label;}}}
-function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.9.5</strong></span></div></footer></div>';}
+function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.9.6</strong></span></div></footer></div>';}
 const icon=(paths,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`;
 function renderLogin(){resetOverview();
   rememberAdvisorClass('');
@@ -119,7 +119,7 @@ function renderLogin(){resetOverview();
   const eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
   const eyeOff=icon('<path d="m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.7M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a11 11 0 0 0 5.1-1.3M10 10a2.8 2.8 0 0 0 4 4"/>');
   const remembered=lastStudentNo();
-  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.9.5</strong></span></div></footer></div>`;
+  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开源版</span><span>版本号 <strong>V1.9.6</strong></span></div></footer></div>`;
   const form=$('#login-form'),number=$('#login-no'),password=$('#login-password'),toggle=$('#toggle-login-password'),button=$('#login-submit');
   let autoFilled=false,autoFilledNo='',inputTouched=false;
   loadRememberedLogin().then(saved=>{
@@ -182,7 +182,7 @@ const isStaff=()=>['admin','cadre'].includes(state.user?.role);
 const isAdmin=()=>state.user?.role==='admin';
 const canEditRecords=()=>isStaff()||state.user?.role==='advisor';
 const canBrowseClass=()=>isStaff()||state.user?.role==='advisor';
-const exportTemplateReport=createTemplateExport({state,download,toast,busy,api});
+const exportTemplateReport=createTemplateExport({state,download,toast,busy,api,openDialog,esc});
 function importDocuments(onSaved){
   const semester=selectedSemester(),user=state.user;
   if(!isStaff()||semester?.status!=='current')return;
@@ -281,7 +281,7 @@ function heading(title,description,action=''){
   if(title==='操行分公示'||title==='班级汇总'&&!state.detailTab)action+='<button class="fast-feedback" data-nav="feedback">'+icon(navPaths.feedback)+'反馈</button>';
   return `<div class="page-head"><div class="page-head-main">${backHub}<div><h1>${title}</h1>${description?`<p class="muted">${description}</p>`:''}</div></div>${action}</div>`;}
 function archivedNotice(){return selectedSemester()?.status==='archived'?notice('这是已归档学期，只能查询和导出，不能修改、作废或恢复。','warn'):'';}
-async function renderContent(){const seq=++renderSequence,root=$('#content');root.innerHTML='<div class="loading">正在读取数据…</div>';try{
+async function renderContent({silent=false}={}){const seq=++renderSequence,root=$('#content');if(!silent)root.innerHTML='<div class="loading">正在读取数据…</div>';try{
   if(state.view==='manage'&&canManageCadres(state.user)){
     root.innerHTML=createNavigation({user:state.user,view:'manage',icon,paths:navPaths,heading}).management();
     return;
@@ -808,7 +808,7 @@ function passwordForm(root){
 function renderSettings(){
   $('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div>
     <div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" type="button" class="danger">退出登录</button></div>`;
-  $('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开源版</span><small>版本号 V1.9.5</small></div>');
+  $('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开源版</span><small>版本号 V1.9.6</small></div>');
   passwordForm($('#password-root'));
   const agentTokens=$('#agent-tokens');
   if(agentTokens)agentTokens.onclick=()=>openAgentTokens({user:state.user,api,esc,dateTime,openDialog,busy,toast});
@@ -907,7 +907,7 @@ enablePullRefresh({
     const draft=captureEntryForm();
     const fields=$$('input[id]:not([type="file"]),select[id],textarea[id]',root)
       .map(field=>({id:field.id,value:field.value,checked:field.checked}));
-    await renderContent();
+    await renderContent({silent:true});
     if(state.user!==user||state.view!==view||state.semester!==semester||!root.isConnected)return;
     if($('#retry-content',root))throw Error('刷新失败，请重试');
     if(draft)restoreEntryForm(draft);

@@ -952,6 +952,61 @@ const feedbackRoutes=createFeedbackRoutes({stmt,first,fail,json,clean,body,now,u
 const developerFeedbackRoutes=createDeveloperFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid});
 const advisorCadres=createAdvisorCadres({first,all,stmt,fail,json,body,clean,digest,now,offices:OFFICES});
 const advisorAccess=createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword,verifyPassword,digest,sessionCookie,publicUser,passwordPolicy,body,now,hours,uuid,hex});
+async function signTicket(secret, payloadText) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payloadText));
+  return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function verifyTicket(secret, token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const expected = await signTicket(secret, payloadB64);
+  if (!equal(encoder.encode(sigB64), encoder.encode(expected))) return null;
+  const jsonText = new TextDecoder().decode(Uint8Array.from(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+  return JSON.parse(jsonText);
+}
+async function buildClassReportResponse(env, db, user, semesterId, format, { recordAudit = true } = {}) {
+  if (user.role === 'advisor') {
+    if (format !== 'xlsx') fail(403, '导员账号仅可导出Excel表格');
+  } else admin(user);
+  if (!['xlsx', 'pdf'].includes(format)) fail(400, '请选择Excel或PDF');
+  if (!env.CLASS_REPORT) fail(503, '当前服务未配置原表模板导出');
+  const semester = await current(db, clean(semesterId, '学期ID', 80));
+  const snapshot = await db.batch([
+    stmt(db, 'SELECT student_id,student_no_snapshot AS student_no,name_snapshot AS name FROM semester_students WHERE semester_id=? ORDER BY student_no_snapshot', [semester.id]),
+    stmt(db, "SELECT r.*,m.student_id FROM attendance_records r JOIN semester_students m ON m.id=r.semester_student_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id", [semester.id]),
+    stmt(db, "SELECT r.*,m.student_id,v.name AS reason_name FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id", [semester.id]),
+    stmt(db, 'SELECT c.*,m.student_id FROM attendance_count_imports c JOIN semester_students m ON m.id=c.semester_student_id WHERE m.semester_id=?', [semester.id]),
+    // 汇总与导出明细必须在同一事务内读取，避免并发记分造成误报。
+    summaryStatement(db, user, semester)
+  ]);
+  const check = verifyConsistencySnapshot({
+    students: snapshot[0].results,
+    attendance: snapshot[1].results,
+    scores: snapshot[2].results,
+    attendanceCounts: snapshot[3].results,
+    summaryRows: snapshot[4].results,
+    baseTenths: semester.base_score_tenths
+  });
+  if (!check.ok) {
+    console.error('CONSISTENCY_CHECK_FAILED', JSON.stringify({ semesterId: semester.id, issues: check.issues.slice(0, 10) }));
+    fail(409, '检测到考勤与操行分统计存在不一致，已暂停导出，请管理员核对修订日志', { code: 'CONSISTENCY_ERROR', issues: check.issues.slice(0, 10) });
+  }
+  let bytes;
+  try {
+    bytes = await env.CLASS_REPORT({ format, classNumber: classNumber(user), semester, students: snapshot[0].results, attendance: snapshot[1].results, scores: snapshot[2].results, attendanceCounts: snapshot[3].results });
+  } catch (error) {
+    fail(503, error.message || '原表导出未完成，请重试');
+  }
+  if (recordAudit) {
+    if (user.role === 'advisor') await advisorAccess.recordExport(env, user, semester.id);
+    else await audit(db, user, 'export', uuid(), 'export', null, { kind: 'original-template', format, semester: semester.id }, '按原表导出考勤操行分记录', null, semester.id).run();
+  }
+  const name = encodeURIComponent(`软件技术${classNumber(user)}班考勤操行分记录表-${semester.name}.${format}`);
+  return new Response(bytes, { headers: { 'Content-Type': format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${name}`, 'Cache-Control': 'no-store' } });
+}
+
 const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter});
 const conductNotice=createConductNotice({stmt,first,all,fail,json,body,current,writeSemester,admin,audit,validDate,now,uuid});
 const agent=createAgentRoutes({
@@ -974,6 +1029,20 @@ async function route(request, env, identity) {
   if(path==='/api/login'&&method==='POST'){
     const data=await body(request);
     return await advisorAccess.login(request,env,data)||login(request,env,data);
+  }
+  if (path === '/api/class-report-link' && method === 'GET') {
+    const secret = env.SETUP_KEY || env.ADVISOR_LOGIN_SECRET;
+    if (!secret) fail(503, '当前服务未配置下载签名密钥');
+    let payload;
+    try { payload = await verifyTicket(secret, url.searchParams.get('token')); } catch { payload = null; }
+    if (!payload || !payload.exp || Date.now() > payload.exp || payload.format !== 'xlsx') fail(403, '下载链接已过期或无效，请重新生成');
+    const targetDb = payload.classNumber === '10002' && env.DB_10002 ? env.DB_10002 : env.DB;
+    const targetUser = payload.role === 'advisor'
+      ? { id: payload.userId, role: 'advisor', name: payload.name || '导员', status: 'enabled', classNumber: payload.classNumber }
+      : await first(targetDb, "SELECT id,student_no,name,role,office_name,status FROM users WHERE id=? AND status='enabled'", [payload.userId]);
+    if (!targetUser) fail(403, '账号状态已变更，请重新生成下载链接');
+    if (targetUser.role !== 'advisor') targetUser.classNumber = payload.classNumber || '10001';
+    return buildClassReportResponse(env, targetDb, targetUser, payload.semesterId, 'xlsx', { recordAudit: false });
   }
   const isSecondClass = /(?:^|;\s*)conduct_session=10002\./.test(request.headers.get('cookie') || '');
   let db = isSecondClass ? env.DB_10002 : env.DB;
@@ -1037,40 +1106,23 @@ async function route(request, env, identity) {
     if(!canManageCadres(user))fail(403,'仅班长或副班长可以管理班委');
     return json({rows:await all(db,'SELECT u.id,u.student_id,u.role,u.office_name,u.status,s.student_no,s.name FROM users u JOIN students s ON s.id=u.student_id ORDER BY s.student_no',[])});
   }
+  if (path === '/api/class-report-link' && method === 'POST') {
+    const data = await body(request);
+    if (user.role !== 'advisor') admin(user);
+    const format = data.format === 'xlsx' ? 'xlsx' : fail(400, '链接下载仅支持 Excel 表格');
+    const secret = env.SETUP_KEY || env.ADVISOR_LOGIN_SECRET;
+    if (!secret) fail(503, '当前服务未配置下载签名密钥');
+    const semester = await current(db, clean(data.semesterId, '学期ID', 80));
+    const cls = classNumber(user);
+    const payloadJson = JSON.stringify({ userId: user.id, role: user.role, name: user.name, classNumber: cls, semesterId: semester.id, format, exp: Date.now() + 300000 });
+    const payloadB64 = btoa(unescape(encodeURIComponent(payloadJson))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const sig = await signTicket(secret, payloadB64);
+    const downloadUrl = `${url.origin}/api/class-report-link?token=${encodeURIComponent(payloadB64 + '.' + sig)}`;
+    return json({ url: downloadUrl, filename: `软件技术${cls}班考勤操行分记录表-${semester.name}.xlsx`, expiresInSeconds: 300 });
+  }
   if(path==='/api/class-report'&&method==='POST'){
     const data=await body(request);
-    if(user.role==='advisor'){
-      if(data.format!=='xlsx')fail(403,'导员账号仅可导出Excel表格');
-    }else admin(user);
-    if(!['xlsx','pdf'].includes(data.format))fail(400,'请选择Excel或PDF');
-    if(!env.CLASS_REPORT)fail(503,'当前服务未配置原表模板导出');
-    const semester=await current(db,clean(data.semesterId,'学期ID',80));
-    const snapshot=await db.batch([
-      stmt(db,'SELECT student_id,student_no_snapshot AS student_no,name_snapshot AS name FROM semester_students WHERE semester_id=? ORDER BY student_no_snapshot',[semester.id]),
-      stmt(db,"SELECT r.*,m.student_id FROM attendance_records r JOIN semester_students m ON m.id=r.semester_student_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id",[semester.id]),
-      stmt(db,"SELECT r.*,m.student_id,v.name AS reason_name FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id WHERE m.semester_id=? AND r.status='valid' ORDER BY r.occurred_on,r.created_at,r.id",[semester.id]),
-      stmt(db,'SELECT c.*,m.student_id FROM attendance_count_imports c JOIN semester_students m ON m.id=c.semester_student_id WHERE m.semester_id=?',[semester.id]),
-      // 汇总与导出明细必须在同一事务内读取，避免并发记分造成误报。
-      summaryStatement(db,user,semester)
-    ]);
-    const check=verifyConsistencySnapshot({
-      students:snapshot[0].results,
-      attendance:snapshot[1].results,
-      scores:snapshot[2].results,
-      attendanceCounts:snapshot[3].results,
-      summaryRows:snapshot[4].results,
-      baseTenths:semester.base_score_tenths
-    });
-    if(!check.ok){
-      console.error('CONSISTENCY_CHECK_FAILED',JSON.stringify({semesterId:semester.id,issues:check.issues.slice(0,10)}));
-      fail(409,'检测到考勤与操行分统计存在不一致，已暂停导出，请管理员核对修订日志',{code:'CONSISTENCY_ERROR',issues:check.issues.slice(0,10)});
-    }
-    let bytes;try{bytes=await env.CLASS_REPORT({format:data.format,classNumber:classNumber(user),semester,students:snapshot[0].results,attendance:snapshot[1].results,scores:snapshot[2].results,attendanceCounts:snapshot[3].results});}
-    catch(error){fail(503,error.message||'原表导出未完成，请重试');}
-    if(user.role==='advisor')await advisorAccess.recordExport(env,user,semester.id);
-    else await audit(db,user,'export',uuid(),'export',null,{kind:'original-template',format:data.format,semester:semester.id},'按原表导出考勤操行分记录',null,semester.id).run();
-    const name=encodeURIComponent(`软件技术${classNumber(user)}班考勤操行分记录表-${semester.name}.${data.format}`);
-    return new Response(bytes,{headers:{'Content-Type':data.format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/json; charset=utf-8','Content-Disposition':`attachment; filename*=UTF-8''${name}`,'Cache-Control':'no-store'}});
+    return buildClassReportResponse(env, db, user, data.semesterId, data.format, { recordAudit: true });
   }
   if (path==='/api/attendance'||path.startsWith('/api/attendance/'))return attendanceRoutes.route({request,db,user,path,url});
   if (path === '/api/semesters' && method === 'GET') return json({ rows: await semesterRows(db) });
