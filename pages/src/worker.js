@@ -1047,7 +1047,7 @@ async function route(request, env, identity) {
     if (!payload) fail(403, '下载链接校验失败，请重新生成');
     const targetUser = payload.role === 'advisor'
       ? await first(env.DB, "SELECT id,name,status FROM advisor_accounts WHERE id=? AND status='enabled'", [payload.userId])
-      : await first(targetDb, "SELECT id,student_no,name,role,office_name,status FROM users WHERE id=? AND status='enabled'", [payload.userId]);
+      : await first(targetDb, "SELECT id,role,office_name,status FROM users WHERE id=? AND status='enabled'", [payload.userId]);
     if (!targetUser) fail(403, '账号状态已变更，请重新生成下载链接');
     if (payload.role === 'advisor') {
       targetUser.role = 'advisor';
