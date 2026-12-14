@@ -124,3 +124,17 @@ body:has(.dock-shell) #toast{pointer-events:none;bottom:calc(100px + max(env(saf
 }
 @media(max-width:360px){.dock-shell .identity .user-avatar{display:none}}
 
+
+#content .picked-names{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}
+#content .picked-names:empty{display:none}
+#content .picked-names button{height:auto;min-height:36px;padding:6px 12px;background:#ddf3e9;color:#105b46;border:1px solid #09684918;box-shadow:none;border-radius:20px;font-size:14px;max-width:100%;overflow-wrap:anywhere}
+#content .picked-names button:hover{background:#c4ebdc}
+#content .picked-names [aria-expanded]{background:transparent}
+#content .registration-summary{margin:18px 0 12px;border:1px solid #14725920;background:linear-gradient(125deg,#dff4ebaa,#f4faf8bb);padding:16px;border-radius:18px}
+#content .registration-summary h3{font-size:16px;margin:0 0 10px;color:var(--ink)}
+#content .registration-summary dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;font-size:14px;margin:0}
+#content .registration-summary dt{color:var(--sub)}
+#content .registration-summary dd{margin:0;overflow-wrap:anywhere;text-align:right;color:var(--ink)}
+#content .registration-summary dd:last-child{color:#07634d;font-weight:700}
+#content #entry-form .points-preview,#content #attendance-entry-form #attendance-preview{display:none}
+#content .registration-summary dd button{display:block;margin-left:auto;font-size:14px;padding:4px 0;min-height:34px;height:auto;color:#07634d;background:none;border:0;box-shadow:none}
