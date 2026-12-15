@@ -20,7 +20,9 @@ test('学生、班委、班长、导员的底栏和管理入口按身份区分',
   assert.equal(member.active('termSwitch'),'manage');
   assert.equal(member.active('entry'),'register');
   const admin=navigation({role:'admin'});
-  for(const view of ['users','cadres','semesters','logs','exports','feedback','settings','termSwitch'])assert.equal(admin.active(view),'manage');
+  for(const view of ['users','cadres','permissions','semesters','logs','exports','feedback','settings','termSwitch','aiAdmin'])assert.equal(admin.active(view),'manage');
+  assert.equal(admin.active('aiEntry'),'register');
+  assert.equal(admin.active('aiChat'),'mine');
   const advisor=navigation({role:'advisor'});
   assert.equal(advisor.active('cadres'),'cadres');
   assert.equal(advisor.active('mine'),null);

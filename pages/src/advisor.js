@@ -116,6 +116,8 @@ export function createAdvisorAccess({first,all,stmt,fail,json,clean,hashPassword
     if(user.role!=='advisor')return;
     if(path==='/api/feedback'&&['GET','POST'].includes(request.method))return;
     if(path==='/api/developer-feedback'&&request.method==='POST')return;
+    if(path==='/api/permissions/me'&&request.method==='GET')return;
+    if(path==='/api/ai/me'&&request.method==='GET')return;
     if(request.method==='POST'&&['/api/class-report','/api/class-report-link','/api/cadres/manage','/api/records','/api/attendance'].includes(path))return;
     if(request.method==='POST'&&/^\/api\/(records|attendance)\/[^/]+$/.test(path))return;
     if(request.method==='GET'&&/^\/api\/attendance\/[^/]+\/history$/.test(path))return;

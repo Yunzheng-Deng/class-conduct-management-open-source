@@ -14,8 +14,10 @@ import {newSubmissionId} from './submission-id.js';
 import {createNoticePage} from './notice-page.js';
 import {hero,recent,management} from './dashboard.js';
 import {createPersonalPage} from './personal.js';
+import {createAiPages} from './ai-page.js';
+import {createPermissionsPage} from './permissions-page.js';
 import {recordDateFields,bindRecordDate} from './record-date.js';
-import {bindStudentPicker} from './student-picker.js';
+import {bindStudentPicker,confirmRegistration} from './student-picker.js';
 import {OFFICES,roleTitle,canManageCadres} from './roles.js';
 import {createAttendancePage} from './attendance.js';
 import {createTemplateExport} from './template-export.js';
@@ -111,7 +113,7 @@ async function requestApi(path,data,method){
   return result;
 }
 async function busy(button,task){const label=button?.textContent;if(button){button.disabled=true;button.textContent='处理中…';}try{return await task();}catch(e){toast(e.message);return null;}finally{if(button?.isConnected){button.disabled=false;button.textContent=label;}}}
-function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.1.1</strong></span></div></footer></div>';}
+function authLayout(content){shellMediaController?.abort();$('#app').innerHTML='<div class="login-page auth-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="auth-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="auth-heading">班级考勤操行分管理系统</h1></div><div class="auth-content">'+content+'</div><p class="login-internal-note">仅供班级内部使用</p></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.1.4</strong></span></div></footer></div>';}
 const icon=(paths,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`;
 function renderLogin(){resetOverview();
   rememberAdvisorClass('');
@@ -120,7 +122,7 @@ function renderLogin(){resetOverview();
   const eye=icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>');
   const eyeOff=icon('<path d="m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.7M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a11 11 0 0 0 5.1-1.3M10 10a2.8 2.8 0 0 0 4 4"/>');
   const remembered=lastStudentNo();
-  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.1.1</strong></span></div></footer></div>`;
+  $('#app').innerHTML=`<div class="login-page"><header class="login-band-top" aria-hidden="true"></header><main class="login-form-area"><section class="login-form-card" aria-labelledby="login-heading"><div class="login-card-brand"><img class="system-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="112" height="112"><h1 id="login-heading">班级考勤操行分管理系统</h1></div><div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16h.01"/>')}<span id="login-error-text"></span></div><form id="login-form" novalidate><div class="login-field"><label for="login-no">登录账号</label><input id="login-no" name="studentNo" required maxlength="30" autocomplete="username" inputmode="numeric" placeholder="学号或手机号" value="${esc(remembered)}" aria-describedby="login-error-text"></div><div class="login-field"><label for="login-password">密码</label><div class="login-password-wrap"><input id="login-password" name="password" type="password" required maxlength="100" autocomplete="current-password" placeholder="请输入密码" aria-describedby="login-error-text"><button id="toggle-login-password" class="login-toggle-password" type="button" aria-label="显示密码" aria-pressed="false">${eye}</button></div></div><div class="login-options"><label class="login-remember" for="remember-login-password" title="请勿在公共电脑勾选"><input id="remember-login-password" type="checkbox">记住密码</label><span class="login-reset-note">忘记密码请联系班长</span></div><button class="login-submit" id="login-submit" type="submit"><span>登录</span>${icon('<path d="M5 12h14m-5-5 5 5-5 5"/>')}</button><p class="login-internal-note">仅供班级内部使用</p></form></section></main><footer class="login-band-bottom"><div class="login-footer-text"><span>开发者：Codex &amp; 邓伟禹</span><span>版本号 <strong>V2.1.4</strong></span></div></footer></div>`;
   const form=$('#login-form'),number=$('#login-no'),password=$('#login-password'),toggle=$('#toggle-login-password'),button=$('#login-submit');
   let autoFilled=false,autoFilledNo='',inputTouched=false;
   loadRememberedLogin().then(saved=>{
@@ -170,6 +172,7 @@ async function enter(bootstrap){resetOverview();
   roleSync.seed();
   rememberAdvisorClass(state.user.role==='advisor'?state.user.classNumber:'');
   state.semesters=bootstrap.semesters;
+  await Promise.all([refreshAiMe(),refreshPermissions()]);
   if(!state.semesters.some(s=>s.id===state.semester))state.semester=state.semesters.find(s=>s.status==='current')?.id||state.semesters[0]?.id;
   if(bootstrap?.initial?.semester.id===state.semester){
     cacheOwner=state.user;
@@ -230,6 +233,20 @@ const renderNotice=createNoticePage({state,api,$,esc,heading,notice,busy,toast,d
 const renderFeedback=createFeedbackPage({state,api,$,esc,heading,busy,toast,dateTime,isAdmin,openDialog,closeDialog,newSubmissionId});
 const isDeveloper=()=>state.user?.role==='admin'&&state.user.isDeveloper===true;
 const renderDeveloperFeedback=createDeveloperFeedbackPage({state,api,$,esc,heading,busy,toast,dateTime,isDeveloper,newSubmissionId});
+async function refreshAiMe(){
+  if(!state.user){state.aiMe=null;return null;}
+  try{state.aiMe=await api('/ai/me');}
+  catch{state.aiMe={configured:false,enabled:false,canUse:false,canParse:false,tokenLimit:0,tokensUsed:0,remaining:0};}
+  return state.aiMe;
+}
+const {renderAiEntry,renderAiChat,renderAiAdmin}=createAiPages({state,api,$,$$,esc,heading,busy,toast,points,signed,archivedNotice,refreshAiMe});
+async function refreshPermissions(){
+  if(!state.user){state.permissions=new Set();return state.permissions;}
+  try{const res=await api('/permissions/me');state.permissions=new Set(res.permissions||[]);}
+  catch{state.permissions=new Set();}
+  return state.permissions;
+}
+const renderPermissions=createPermissionsPage({state,api,$,$$,esc,heading,busy,toast});
 const navPaths={notice:'<path d="M4 5h16v14H4zM8 9h8M8 13h8M8 16h4"/>',mine:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',overview:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',entry:'<path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="4"/>',records:'<path d="M8 3H5v18h14V3h-3M9 3h6v4H9zM8 12h8M8 16h5"/>',logs:'<path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2"/>',users:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 15a5 5 0 0 1 3 5"/>',cadres:'<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6"/>',standards:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',semesters:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M8 15h2M14 15h2"/>',exports:'<path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/>'};
 navPaths.feedback='<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2V11.5A8.5 8.5 0 0 1 9.5 3h3a8.5 8.5 0 0 1 8.5 8.5Z"/><path d="M7 9h8M7 13h5"/>';
 navPaths.manage=navPaths.overview;
@@ -239,11 +256,15 @@ navPaths.developerFeedback=navPaths.feedback;
 navPaths.attendance='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18m-11 5 2 2 5-5"/>';
 navPaths.settings='<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>';
 navPaths.termSwitch=navPaths.semesters;
+navPaths.permissions='<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>';
+navPaths.aiAdmin='<path d="M12 2a4 4 0 0 1 4 4v1h1a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3h-1v1a4 4 0 0 1-8 0v-1H7a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3h1V6a4 4 0 0 1 4-4Z"/><circle cx="9.5" cy="11.5" r="1"/><circle cx="14.5" cy="11.5" r="1"/>';
+navPaths.aiEntry='<path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/>';
+navPaths.aiChat=navPaths.aiEntry;
 async function logoutAccount(button){await busy(button,async()=>{await api('/logout',{});state.user=null;renderLogin();});}
 async function renderShell(){
   const previous=$('.bottom-dock .dock-lens:not([hidden])')?.getBoundingClientRect();
   shellMediaController?.abort();shellMediaController=new AbortController();
-  const nav=createNavigation({user:state.user,view:state.view,icon,paths:navPaths,heading});
+  const nav=createNavigation({user:state.user,view:state.view,icon,paths:navPaths,heading,aiStatus:state.aiMe});
   const classSelector=state.user.role==='advisor'?'<div class="topbar-context"><div class="class-context"><label for="class-picker">查看班级</label><select id="class-picker">'+state.user.classes.map(number=>'<option value="'+esc(number)+'" '+(number===state.user.classNumber?'selected':'')+'>软件技术'+esc(number)+'班</option>').join('')+'</select></div></div>':'';
   $('#app').innerHTML='<div class="shell dock-shell'+(state.user.role==='advisor'?' advisor-shell':'')+'"><section class="workspace"><header class="topbar"><a class="brand" href="#" aria-label="返回首页"><img class="system-brand-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="44" height="44"><span><strong>软件技术 '+esc(state.user.classNumber||'26305')+' 班</strong><small id="current-term">'+esc(selectedSemester()?.name||'')+'</small></span></a>'+classSelector+'<div class="topbar-account"><div class="identity"><span class="user-avatar" aria-hidden="true">'+esc(state.user.name.slice(-1))+'</span><span class="identity-text"><strong>'+esc(state.user.name)+'</strong><small class="identity-role role-'+esc(state.user.role)+'">'+esc(roleTitle(state.user))+'</small></span></div></div></header><main class="content" id="content" tabindex="-1"></main></section>'+nav.html+'</div>';
   const scrollTopNow=()=>{window.scrollTo({top:0,behavior:'instant'});document.documentElement.scrollTop=0;document.body.scrollTop=0;};
@@ -303,9 +324,10 @@ function heading(title,description,action=''){
   }
   let tabsHtml='';
   const extracted=String(action).replace(/<div class="switch-tabs">[\s\S]*?<\/div>/,match=>{tabsHtml=match;return '';});
-  const backTarget=(state.view==='feedback'||state.view==='developerFeedback')&&state.returnView==='mine'?'mine':'manage';
+  const backTarget=state.view==='aiChat'||((state.view==='feedback'||state.view==='developerFeedback')&&state.returnView==='mine')?'mine':'manage';
   const backLabel=backTarget==='mine'?'我的':'管理中心';
-  const backHub=state.user&&navigation(state.user).active(state.view)==='manage'&&state.view!=='manage'?'<button type="button" class="back-hub" data-nav="'+backTarget+'" aria-label="返回'+backLabel+'">'+icon('<path d="m15 18-6-6 6-6"/>')+'<span>'+backLabel+'</span></button>':'';
+  const showBack=state.view==='aiChat'||(state.user&&navigation(state.user).active(state.view)==='manage'&&state.view!=='manage');
+  const backHub=showBack?'<button type="button" class="back-hub" data-nav="'+backTarget+'" aria-label="返回'+backLabel+'">'+icon('<path d="m15 18-6-6 6-6"/>')+'<span>'+backLabel+'</span></button>':'';
   return `<div class="page-head"><div class="page-head-main">${backHub}<div><h1>${title}</h1>${description?`<p class="muted">${description}</p>`:''}</div></div>${['mine','overview'].includes(state.view)?tabsHtml:''}${extracted}</div>${tabsHtml&&!['mine','overview'].includes(state.view)?`<div class="sticky-tabs-bar">${tabsHtml}</div>`:''}`;}
 function archivedNotice(){const sem=selectedSemester();return sem?.status==='archived'?notice('当前正在查看已归档学期「'+esc(sem.name)+'」，只能查询和导出，不能修改、作废或恢复。','warn'):'';}
 async function renderContent({silent=false}={}){const seq=++renderSequence,root=$('#content');root.dataset.page=state.detailTab?'detail':state.view;if(!silent)root.innerHTML='<div class="loading">正在读取数据…</div>';try{
@@ -322,7 +344,7 @@ async function renderContent({silent=false}={}){const seq=++renderSequence,root=
     const rows=await loadMembers();if(seq!==renderSequence)return;state.members=rows;
   }
   if(seq!==renderSequence)return;
-  await ({mine:renderMine,feedback:renderFeedback,developerFeedback:renderDeveloperFeedback,notice:()=>renderNotice(true),overview:renderOverview,entry:renderEntry,logs:renderLogs,users:renderUsers,cadres:renderCadres,semesters:renderSemesters,exports:renderExports,settings:renderSettings,termSwitch:renderTermSwitch}[state.view]||renderOverview)();
+  await ({mine:renderMine,feedback:renderFeedback,developerFeedback:renderDeveloperFeedback,notice:()=>renderNotice(true),overview:renderOverview,entry:renderEntry,logs:renderLogs,users:renderUsers,cadres:renderCadres,semesters:renderSemesters,exports:renderExports,settings:renderSettings,termSwitch:renderTermSwitch,aiEntry:renderAiEntry,aiChat:renderAiChat,aiAdmin:renderAiAdmin,permissions:renderPermissions}[state.view]||renderOverview)();
 }catch(e){
   if(seq!==renderSequence||!root.isConnected)return;
   root.innerHTML=notice(e.message,'error')+'<button type="button" class="primary" id="retry-content">重新读取</button>';
@@ -608,6 +630,7 @@ function renderEntry(){
     const ids=checked().map(i=>i.value);if(!ids.length)throw Error('请至少选择一名学生');
     const values=Object.fromEntries(new FormData(e.target)),score=readManualScore(e.target);
     const submissionId=state.requestId;
+    if(!await confirmRegistration(entryForm)||!entryActive())return;
     const result=await withDuplicate((confirmed,duplicateReview)=>entryActive()?api('/records',{semesterId:sem.id,memberIds:ids,...score,date:values.date,submissionId,confirmDuplicate:confirmed,duplicateReview}):null);
     if(result&&entryActive()){$('#clear-selected').click();toast('已保存'+result.saved+'条记录'+(result.alreadySaved?'，本次未重复入账':''));state.requestId=newSubmissionId();await showLatest();}
   });};
@@ -615,7 +638,7 @@ function renderEntry(){
 function filterHtml(filters,forLogs=false){const students=state.members,users=state.users;return `<form id="filter-form" class="toolbar">${forLogs?`<div><label>操作人</label><select name="operator"><option value="">全部操作人</option>${users.map(u=>`<option value="${esc(u.id)}" ${filters.operator===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></div>`:''}<div><label>学生</label>${state.user.role==='student'?`<input value="${esc(state.user.name)}" disabled>`:`<select name="student"><option value="">全部学生</option>${students.map(r=>`<option value="${esc(r.student_id)}" ${filters.student===r.student_id?'selected':''}>${esc(r.name)} · ${esc(r.student_no)}</option>`).join('')}</select>`}</div>${!forLogs?`<div><label>事由</label><input name="reasonText" maxlength="80" value="${esc(filters.reasonText||'')}" placeholder="输入事由关键词"></div>`:''}<div><label>开始日期</label><input name="from" type="date" value="${esc(filters.from||'')}"></div><div><label>结束日期</label><input name="to" type="date" value="${esc(filters.to||'')}"></div><button class="primary" type="submit">查询</button><button type="button" id="clear-filter">清空</button></form>`;}
 function params(filters,page=1){return new URLSearchParams({semester:state.semester,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v)),page});}
 function bindFilter(isLogs=false){$('#filter-form').onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));if(values.from&&values.to&&values.from>values.to){toast('开始日期不能晚于结束日期');return;}if(isLogs){state.logFilters=values;state.logsPage=1;renderLogs().catch(e=>toast(e.message));}else{state.filters=values;state.page=1;renderRecords().catch(e=>toast(e.message));}};$('#clear-filter').onclick=()=>{if(isLogs){state.logFilters={};state.logsPage=1;renderLogs().catch(e=>toast(e.message));}else{state.filters={};state.page=1;renderRecords().catch(e=>toast(e.message));}};}
-function rowActions(r){if(!canEditRecords()||selectedSemester().status!=='current')return '';if(r.submission_id?.startsWith('attendance:'))return '<span class="badge">随考勤同步</span>';if(state.user.role==='advisor')return r.status==='valid'?`<div class="actions record-actions"><button data-record="${esc(r.id)}" data-op="update">修改</button></div>`:'';return `<div class="actions record-actions">${r.status==='valid'?`<button data-record="${esc(r.id)}" data-op="update">修改</button><button class="danger void-action" data-record="${esc(r.id)}" data-op="void">作废</button>`:isAdmin()?`<button data-record="${esc(r.id)}" data-op="restore">恢复</button>`:''}</div>`;}
+function rowActions(r){if(!canEditRecords()||selectedSemester().status!=='current')return '';if(r.submission_id?.startsWith('attendance:'))return '<span class="badge">随考勤同步</span>';if(state.user.role==='advisor')return r.status==='valid'?`<div class="actions record-actions"><button data-record="${esc(r.id)}" data-op="update">修改</button></div>`:'';return `<div class="actions record-actions">${r.status==='valid'?`<button data-record="${esc(r.id)}" data-op="update">修改</button><button class="danger void-action" data-record="${esc(r.id)}" data-op="void">作废</button>`:`<button data-record="${esc(r.id)}" data-op="restore">恢复</button>`}</div>`;}
 function detailsHeader(active){
   const buttons=[['scores','操行分明细'],['attendance','考勤明细']];
   const selected=state.members?.find(r=>r.student_id===state.filters.student);
@@ -870,7 +893,7 @@ function renderTermSwitch(){
     toast('已切换至 '+cur.name);
   });
 }
-function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.1.1</small></div>');
+function renderSettings(){$('#content').innerHTML=heading('个人设置','保存新密码后保持登录。')+`<div class="card"><h2>${esc(state.user.name)}</h2><p class="muted">${state.user.role==='advisor'?'登录账号':'固定学号'}：${esc(state.user.studentNo)} · ${esc(roleTitle(state.user))}</p><div id="password-root" style="max-width:460px"></div></div><div class="actions">${state.user.agentAvailable?'<button id="agent-tokens" type="button">接入令牌</button>':''}<button id="logout" class="danger">退出登录</button></div>`;$('#content').insertAdjacentHTML('beforeend','<div class="version-note"><span>仅供班级内部使用</span><span>开发者：Codex &amp; 邓伟禹</span><small>版本号 V2.1.4</small></div>');
   passwordForm($('#password-root'));const agentTokens=$('#agent-tokens');if(agentTokens)agentTokens.onclick=()=>openAgentTokens({user:state.user,api,esc,dateTime,openDialog,busy,toast});$('#logout').onclick=e=>logoutAccount(e.currentTarget);}
 function offlineState(){$('#offline').hidden=true;}window.addEventListener('online',offlineState);window.addEventListener('offline',offlineState);offlineState();
 async function applyRoleIdentity(identity){

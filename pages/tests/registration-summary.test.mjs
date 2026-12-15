@@ -17,3 +17,13 @@ test('操行分摘要支持月份、正负号和半分步进',()=>{
   assert.equal(summary({amount:'2',direction:'plus'}).每人分值,'+2.0 分');
   assert.equal(summary({amount:'0.3'}).每人分值,'待填写');
 });
+
+import {lessonCountFor} from '../public/attendance.js';
+test('只换算明确的旷课节数',()=>{
+  assert.equal(lessonCountFor('第二节大课'),2);
+  assert.equal(lessonCountFor('第一节大课第一小节、第二节大课'),3);
+  assert.equal(lessonCountFor('第1、2节'),2);
+  assert.equal(lessonCountFor('上午4小节'),4);
+  assert.equal(lessonCountFor('2小节'),2);
+  for(const text of ['','上午','全天','晚自习','1.5小节','0小节','5001小节'])assert.equal(lessonCountFor(text),null);
+});

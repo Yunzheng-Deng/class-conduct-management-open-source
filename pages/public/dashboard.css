@@ -130,11 +130,39 @@ body:has(.dock-shell) #toast{pointer-events:none;bottom:calc(100px + max(env(saf
 #content .picked-names button{height:auto;min-height:36px;padding:6px 12px;background:#ddf3e9;color:#105b46;border:1px solid #09684918;box-shadow:none;border-radius:20px;font-size:14px;max-width:100%;overflow-wrap:anywhere}
 #content .picked-names button:hover{background:#c4ebdc}
 #content .picked-names [aria-expanded]{background:transparent}
-#content .registration-summary{margin:18px 0 12px;border:1px solid #14725920;background:linear-gradient(125deg,#dff4ebaa,#f4faf8bb);padding:16px;border-radius:18px}
-#content .registration-summary h3{font-size:16px;margin:0 0 10px;color:var(--ink)}
-#content .registration-summary dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;font-size:14px;margin:0}
-#content .registration-summary dt{color:var(--sub)}
-#content .registration-summary dd{margin:0;overflow-wrap:anywhere;text-align:right;color:var(--ink)}
-#content .registration-summary dd:last-child{color:#07634d;font-weight:700}
-#content #entry-form .points-preview,#content #attendance-entry-form #attendance-preview{display:none}
-#content .registration-summary dd button{display:block;margin-left:auto;font-size:14px;padding:4px 0;min-height:34px;height:auto;color:#07634d;background:none;border:0;box-shadow:none}
+
+
+dialog.registration-confirm{
+  width:min(458px,calc(100vw - 32px));max-height:86vh;max-height:86dvh;
+  margin:auto;padding:22px;border-radius:31px;color:#113f34;
+  border:1px solid rgba(255,255,255,.9);
+  background:radial-gradient(ellipse at 0 0,#c7f0e1a6,transparent 66%),linear-gradient(145deg,#ffffffed,#e5f3edcf);
+  box-shadow:var(--shadow-overlay),inset 1px 1px 2px #fff,inset -1px -1px 2px #ffffff85,0 28px 68px #0c36252e;
+  -webkit-backdrop-filter:blur(24px) saturate(150%);backdrop-filter:blur(24px) saturate(150%);
+}
+dialog.registration-confirm[open]{display:flex;flex-direction:column;gap:18px}
+.registration-confirm::backdrop{background:#072f234d;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.registration-confirm header{display:flex;align-items:center;gap:11px;flex:none}
+.registration-confirm header svg{width:42px;height:42px;flex:none;padding:10px;border-radius:15px;color:white;background:linear-gradient(140deg,#179078,#065546);box-shadow:inset 0 1px 2px #ffffff99,0 5px 13px #075c4629}
+.registration-confirm h2{font-size:20px;margin:0;line-height:1.4;color:inherit}
+.registration-confirm header span{margin-left:auto;border:1px solid #ffffffe0;background:#ffffff8c;padding:4px 11px;border-radius:22px;color:#16634d;font-size:13px;font-weight:600;white-space:nowrap}
+.registration-confirm dl{margin:0;min-height:0;overflow:auto;scrollbar-width:thin;display:grid;grid-template-columns:auto minmax(0,1fr);padding:2px 16px;background:linear-gradient(120deg,#ffffffab,#ffffff70);border:1px solid var(--glass-stroke);border-radius:21px;box-shadow:inset 0 1px 1px #ffffffcc,0 6px 16px #123f3408}
+.registration-confirm :is(dt,dd){margin:0;padding:12px 0;border-bottom:1px solid #18584116;align-content:center}
+.registration-confirm dt{color:#45665b;font-size:14px}
+.registration-confirm dd{font-size:15px;font-weight:550;text-align:right;padding-left:14px;overflow-wrap:anywhere;color:inherit}
+.registration-confirm :is(dt,dd):last-of-type{border:0}
+.registration-confirm dd:last-child{font-size:19px;font-weight:700;color:#07634d}
+.registration-confirm .confirm-actions{display:flex;gap:12px;flex:none}
+.registration-confirm .confirm-actions button{flex:1;min-width:0;padding:0 6px;height:48px;border-radius:26px;font-weight:650;background:#ffffff94;border:1px solid white;color:inherit;box-shadow:var(--glass-shadow)}
+.registration-confirm .confirm-actions .primary{background:linear-gradient(135deg,#15856d,#055b4b);color:white;border-color:#ffffff70;box-shadow:inset 0 1px 2px #ffffff80,0 6px 16px #055b4b35}
+.registration-confirm button:hover{filter:brightness(.96)}
+.registration-confirm button:focus-visible{outline:2px solid #117961;outline-offset:2px}
+@media(max-width:480px){
+  dialog.registration-confirm{padding:16px;gap:15px}
+  .registration-confirm h2{font-size:18px}
+  .registration-confirm header{gap:8px}
+  .registration-confirm header svg{width:36px;height:36px;padding:8px;border-radius:13px}
+  .registration-confirm header span{padding:4px 8px}
+  .registration-confirm dl{padding-inline:13px}
+}
+@media(prefers-reduced-transparency:reduce){dialog.registration-confirm{background:#eef7f3;backdrop-filter:none}}

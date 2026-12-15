@@ -73,11 +73,6 @@ function bindRegistrationSummary(form,panel,trigger){
   const chips=document.createElement('div');
   chips.className='picked-names';
   trigger.after(chips);
-  const summary=document.createElement('section');
-  summary.className='registration-summary';
-  summary.innerHTML='<h3>本次登记</h3><dl></dl>';
-  footer.before(summary);
-  const list=summary.querySelector('dl');
   const members=[...panel.querySelectorAll('input[name=members]')].map(box=>{
     const label=box.nextElementSibling;
     return {box,name:label.firstChild.textContent,number:label.querySelector('small').textContent};
@@ -85,6 +80,7 @@ function bindRegistrationSummary(form,panel,trigger){
   const counts=new Map();
   for(const {name} of members)counts.set(name,(counts.get(name)||0)+1);
   for(const m of members)if(counts.get(m.name)>1)m.name+='（'+m.number+'）';
+  for(const m of members)m.box.dataset.displayName=m.name;
   let expanded=false,previous=null;
   function button(text,action){
     const el=document.createElement('button');
@@ -98,7 +94,7 @@ function bindRegistrationSummary(form,panel,trigger){
     const selected=members.filter(m=>m.box.checked);
     const n=selected.length;
     if(n<=6)expanded=false;
-    if(!submit.disabled)submit.textContent='确认登记（'+n+'人）';
+    if(!submit.disabled)submit.textContent='提交登记（'+n+'人）';
     const key=JSON.stringify([expanded,...selected.map(m=>m.box.value)]);
     if(key!==previous){
       previous=key;
@@ -112,28 +108,41 @@ function bindRegistrationSummary(form,panel,trigger){
         toggle.setAttribute('aria-expanded',String(expanded));
       }
     }
-    const names=selected.slice(0,expanded?n:6).map(m=>m.name).join('、');
-    const fields=Object.fromEntries(new FormData(form));
-    const rows=[['学生',names||'请选择学生'],...summaryRows(fields)];
-    list.replaceChildren();
-    for(const [label,value] of rows){
-      const term=document.createElement('dt'),description=document.createElement('dd');
-      term.textContent=label;
-      description.textContent=value;
-      if(label==='学生'&&n>6){
-        const more=document.createElement('button');
-        more.type='button';
-        more.textContent=expanded?'收起':'展开全部（'+n+'人）';
-        more.setAttribute('aria-expanded',String(expanded));
-        more.onclick=()=>{expanded=!expanded;update();};
-        description.append(more);
-      }
-      list.append(term,description);
-    }
   }
   // 批量选择、清空和保存完成后，原表单会直接改 checked 或恢复按钮文案。
   new MutationObserver(update).observe(submit,{attributes:true,attributeFilter:['disabled']});
   for(const event of ['input','change'])form.addEventListener(event,update);
   panel.addEventListener('click',event=>{if(event.target.closest('button'))queueMicrotask(update);});
   update();
+}
+
+export function confirmRegistration(form){
+  const fields=Object.fromEntries(new FormData(form));
+  const names=[...form.querySelectorAll('[name="members"]:checked')].map(box=>box.dataset.displayName);
+  const dialog=document.createElement('dialog');
+  dialog.className='registration-confirm';
+  dialog.setAttribute('aria-labelledby','registration-title');
+  const symbol=fields.kind?'<rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/>':'<rect x="5" y="4" width="14" height="18" rx="3"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-5"/>';
+  dialog.innerHTML=`<header><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${symbol}</svg><h2 id="registration-title">确认${fields.kind?'考勤':'操行分'}登记</h2><span>已选 ${names.length} 人</span></header><dl></dl><div class="confirm-actions"><button type="button" autofocus>返回修改</button><button type="button" class="primary">确认提交</button></div>`;
+  const list=dialog.querySelector('dl');
+  for(const [label,value] of [['学生',names.join('、')],...summaryRows(fields)]){
+    const term=document.createElement('dt'),description=document.createElement('dd');
+    term.textContent=label;
+    description.textContent=value;
+    list.append(term,description);
+  }
+  document.body.append(dialog);
+  return new Promise(resolve=>{
+    const [cancel,confirm]=dialog.querySelectorAll('button');
+    cancel.onclick=()=>dialog.close();
+    confirm.onclick=()=>dialog.close('submit');
+    const observer=new MutationObserver(()=>{if(!form.isConnected||form.hidden)dialog.close();});
+    observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']});
+    dialog.onclose=()=>{
+      observer.disconnect();
+      dialog.remove();
+      resolve(dialog.returnValue==='submit'&&form.isConnected&&!form.hidden);
+    };
+    dialog.showModal();
+  });
 }

@@ -40,7 +40,7 @@ export function attendancePeriodKeySql(col){
     ), trim(json_extract(${col},'$[0]'),${ws}))
   END`;
 }
-export function createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date,body,freeReason,studentFilter}){
+export function createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date,body,freeReason,studentFilter,requirePermission}){
   const syncScore=createAttendanceScoring({first,stmt,freeReason});
   const kinds=['leave','absent','late'];
   const periodKeySql=attendancePeriodKeySql('r.periods');
@@ -154,8 +154,8 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     const sem=selected||await current(db,old.semester_id);writeSemester(sem);
     if(!Number.isInteger(data.version)||old.version!==data.version)fail(409,'该考勤已被修改，请刷新后重试');
     if(!['update','void','restore'].includes(data.action))fail(400,'未知操作');
-    if(data.action==='restore'){admin(user);if(old.status!=='void')fail(409,'考勤已经有效');}
-    else if(old.status!=='valid')fail(409,'作废考勤请先由管理员恢复');
+    if(data.action==='restore'){staff(user);if(old.status!=='void')fail(409,'考勤已经有效');}
+    else if(old.status!=='valid')fail(409,'作废考勤请先恢复');
     const previous={kind:old.kind,occurredOn:old.occurred_on,periods:old.periods,reason:old.reason_text,deduction:old.deduction_tenths};
     const values=data.action==='update'?fields(data):previous;
     if(!isDateLabel(values.occurredOn)&&(values.occurredOn<sem.start_date||values.occurredOn>sem.end_date))fail(400,'考勤日期必须在所选学期范围内');
@@ -181,8 +181,18 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
   }
   async function route({request,db,user,path,url}){
     if(path==='/api/attendance'){
-      if(request.method==='GET')return json(await list(db,user,url.searchParams));
-      const plan=await prepareAdd(db,user,await body(request));
+      if(request.method==='GET'){
+        const targetStudent=url.searchParams.get('student')||'';
+        if(user.role!=='student'&&(!user.student_id||targetStudent!==user.student_id)&&requirePermission){
+          await requirePermission(db,user,'attendance.view','当前账号未开通查看全班考勤记录权限');
+        }
+        return json(await list(db,user,url.searchParams));
+      }
+      const data=await body(request);
+      if(requirePermission&&['leave','late','absent'].includes(data.kind)){
+        await requirePermission(db,user,'attendance.'+data.kind,'当前账号未开通该类考勤登记权限');
+      }
+      const plan=await prepareAdd(db,user,data);
       if(plan.alreadySaved)return json({saved:plan.alreadySaved,alreadySaved:true});
       await db.batch(plan.statements);
       return json({saved:plan.changes.length},201);
@@ -190,12 +200,19 @@ export function createAttendanceHandlers({stmt,first,all,fail,json,current,write
     const match=/^\/api\/attendance\/([^/]+)(\/history)?$/.exec(path);
     if(!match)fail(404,'接口不存在');
     if(match[2]&&request.method==='GET'){
-      if(user.role!=='advisor')staff(user);const r=await record(db,match[1]);
+      if(user.role!=='advisor')staff(user);
+      if(requirePermission)await requirePermission(db,user,'attendance.view','当前账号未开通查看全班考勤记录权限');
+      const r=await record(db,match[1]);
       const rows=await all(db,"SELECT action,before_data,after_data,operator_name_snapshot,operation_reason,operated_at FROM effective_audit_logs WHERE entity_type='attendance' AND entity_id=? ORDER BY CAST(json_extract(after_data,'$.version') AS INTEGER),operated_at,id",[r.id]);
       return json({rows});
     }
     if(!match[2]&&request.method==='POST'){
-      const plan=await prepareChange(db,user,match[1],await body(request));
+      const data=await body(request);
+      const permMap={update:'attendance.edit',void:'attendance.void',restore:'attendance.restore'};
+      if(requirePermission&&permMap[data.action]){
+        await requirePermission(db,user,permMap[data.action],'当前账号未开通该考勤操作权限');
+      }
+      const plan=await prepareChange(db,user,match[1],data);
       const result=(await db.batch(plan.statements))[plan.updateIndex];
       if(!result.meta.changes)fail(409,'该考勤已被修改，请刷新后重试');
       return json({saved:true});

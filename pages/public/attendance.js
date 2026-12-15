@@ -1,8 +1,19 @@
-import {bindPeriodPicker} from './period-picker.js';
+import {bindPeriodPicker,parsePeriods} from './period-picker.js';
 import {newSubmissionId} from './submission-id.js';
 import {recordDateFields,bindRecordDate} from './record-date.js';
 import {attendanceTimeText,absencePoints,POINTS_PER_LESSON} from './attendance-time.js';
-import {bindStudentPicker} from './student-picker.js';
+import {bindStudentPicker,confirmRegistration} from './student-picker.js';
+export function lessonCountFor(text){
+  const value=text.trim();
+  const selected=parsePeriods(value);
+  if(selected?.size&&[...selected].every(key=>/^[1-8]$/.test(key)))return selected.size;
+  const count=value.match(/^(?:(?:上午|下午|全天|晚自习)[，,\s]*)?([1-9]\d*)\s*小节$/);
+  if(count&&absencePoints(Number(count[1]))!==null)return Number(count[1]);
+  const legacy=value.match(/^第(\d+(?:、\d+)*)节$/);
+  if(legacy&&legacy[1].split('、').every(n=>Number(n)>0&&Number(n)<=30))return new Set(legacy[1].split('、').map(Number)).size;
+  return null;
+}
+
 export const attendanceKinds={leave:'请假',absent:'旷课',late:'迟到'};
 export const attendanceReason=row=>row.kind==='leave'?`因${row.reason_text}请假`:attendanceKinds[row.kind];
 export const attendancePeriods=attendanceTimeText;
@@ -21,25 +32,33 @@ export function createAttendancePage({bindRegistrationTabs,state,api,$,$$,esc,he
   function fields(row={},prefix='attendance'){
     const count=row.kind==='absent'?row.deduction_tenths/(10*POINTS_PER_LESSON):null;
     const legacy=row.kind==='absent'&&absencePoints(count)===null;
-    const sem=selectedSemester();return `<div><label for="${prefix}-kind">考勤类型</label><select id="${prefix}-kind" name="kind">${kindOptions(row.kind||'leave')}</select></div>${recordDateFields(prefix,row.occurred_on,sem,esc,today())}<label for="${prefix}-periods">时间／课节说明（选填）</label><div class="period-field"><input id="${prefix}-periods" name="timeText" maxlength="300" value="${esc(attendancePeriods(row.periods))}" placeholder="请选择或直接输入" autocomplete="off"><button type="button" class="period-toggle" aria-label="选择时间与课节" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div><div id="${prefix}-reason-field"><label for="${prefix}-reason">请假原因</label><textarea id="${prefix}-reason" name="reason" required maxlength="300" placeholder="例如：身体不适，只需填写原因">${esc(row.reason_text||'')}</textarea></div><div id="${prefix}-lessons-field" hidden><label for="${prefix}-lessons">旷课小节数（每人）</label><input id="${prefix}-lessons" name="lessonCount" type="number" min="1" max="5000" step="1" inputmode="numeric" value="${absencePoints(count)?count:''}" placeholder="例如：一大节填 2" disabled><p class="muted attendance-field-hint">${legacy?'原记录扣 '+row.deduction_tenths/10+' 分，无法换算为正整数小节，请核对后填写。':'每小节自动扣 2 分，一大节为 2 小节。'}</p></div><div id="${prefix}-deduction-field"><label for="${prefix}-deduction">本次扣分（每人）</label><input id="${prefix}-deduction" name="deductionPoints" type="number" min="0" max="10000" step="0.5" inputmode="decimal" value="${row.kind==='late'?(row.deduction_tenths||0)/10:''}" placeholder="须为0.5的倍数，0表示不扣分"></div><div id="${prefix}-preview" class="attendance-preview" aria-live="polite"></div>`;
+    const sem=selectedSemester();return `<div><label for="${prefix}-kind">考勤类型</label><select id="${prefix}-kind" name="kind">${kindOptions(row.kind||'leave')}</select></div>${recordDateFields(prefix,row.occurred_on,sem,esc,today())}<label for="${prefix}-periods">时间／课节说明（选填）</label><div class="period-field"><input id="${prefix}-periods" name="timeText" maxlength="300" value="${esc(attendancePeriods(row.periods))}" placeholder="请选择或直接输入" autocomplete="off"><button type="button" class="period-toggle" aria-label="选择时间与课节" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div><div id="${prefix}-reason-field"><label for="${prefix}-reason">请假原因</label><textarea id="${prefix}-reason" name="reason" required maxlength="300" placeholder="例如：身体不适，只需填写原因">${esc(row.reason_text||'')}</textarea></div><input type="hidden" name="lessonCount" id="${prefix}-lessons" value="${absencePoints(count)?count:''}" disabled><p id="${prefix}-lesson-hint" class="muted attendance-field-hint" hidden>${legacy?'原记录扣 '+row.deduction_tenths/10+' 分，请核对后选择具体课节或填写小节数。':'请选择具体课节，或输入“2小节”“上午4小节”等。'}</p><div id="${prefix}-deduction-field"><label for="${prefix}-deduction">本次扣分（每人）</label><input id="${prefix}-deduction" name="deductionPoints" type="number" min="0" max="10000" step="0.5" inputmode="decimal" value="${row.kind==='late'?(row.deduction_tenths||0)/10:''}" placeholder="须为0.5的倍数，0表示不扣分"></div><div id="${prefix}-preview" class="attendance-preview" aria-live="polite"></div>`;
   }
   function bindFields(form,prefix='attendance'){
     bindRecordDate(form);
     const kind=$('#'+prefix+'-kind',form),reason=$('#'+prefix+'-reason',form),periods=$('#'+prefix+'-periods',form);
     bindPeriodPicker(periods);
+    const originalCount=$('#'+prefix+'-lessons',form).value;
+    const originalText=periods.value;
     const update=()=>{
       const leave=kind.value==='leave',deduction=$('#'+prefix+'-deduction',form);
       const absent=kind.value==='absent',late=kind.value==='late',lessons=$('#'+prefix+'-lessons',form);
-      $('#'+prefix+'-lessons-field',form).hidden=!absent;
-      lessons.disabled=!absent;lessons.required=absent;
+      const unchanged=prefix==='attendance-edit'&&originalCount&&periods.value===originalText;
+      lessons.disabled=!absent;
+      lessons.value=absent?(unchanged?originalCount:lessonCountFor(periods.value)??''):'';
+      periods.required=absent&&!unchanged;
+      periods.setCustomValidity(absent&&!lessons.value?'请选择具体课节，或填写小节数，例如“上午4小节”。':'');
+      periods.placeholder=absent?'选择课节或输入小节数，如 2小节':'请选择或直接输入';
+      form.querySelector('label[for="'+prefix+'-periods"]').textContent=absent?'时间／课节说明':'时间／课节说明（选填）';
+      $('#'+prefix+'-lesson-hint',form).hidden=!absent||Boolean(lessons.value);
       $('#'+prefix+'-deduction-field',form).hidden=!late;
       deduction.disabled=!late;deduction.required=late;
       const points=absencePoints(Number(lessons.value));
       $('#'+prefix+'-reason-field',form).hidden=!leave;reason.disabled=!leave;
       const preview=$('#'+prefix+'-preview',form);
       if(prefix==='attendance'){
-        preview.hidden=!absent;
-        preview.textContent=points===null?'请填写正整数小节数':'每人扣 '+points+' 分';
+        preview.hidden=!absent||points===null;
+        preview.textContent=points===null?'请填写正整数小节数':lessons.value+' 小节 · 每人扣 '+points+' 分';
         return;
       }
       const periodText=periods.value;
@@ -69,6 +88,7 @@ export function createAttendancePage({bindRegistrationTabs,state,api,$,$$,esc,he
       const memberIds=checked().map(i=>i.value);if(!memberIds.length)throw Error('请至少选择一名学生');
       const data=values(form);
       const requestId=submissionId;
+      if(!await confirmRegistration(form)||!entryActive())return;
       const result=await withOverlap(confirmDuplicate=>entryActive()?api('/attendance',{...data,semesterId:entrySemester,memberIds,submissionId:requestId,confirmDuplicate}):null);
       if(result&&entryActive()){page=1;await render();toast('已保存 '+result.saved+' 条考勤'+(data.kind==='leave'?'':'，操行分已同步'));}
     });};
@@ -76,7 +96,7 @@ export function createAttendancePage({bindRegistrationTabs,state,api,$,$$,esc,he
   function actions(row){
     if(!canEditRecords()||selectedSemester().status!=='current')return '';
     if(state.user.role==='advisor')return row.status==='valid'?`<div class="actions record-actions"><button type="button" data-attendance-action="update" data-id="${esc(row.id)}">修改</button></div>`:'';
-    return `<div class="actions record-actions">${row.status==='valid'?`<button type="button" data-attendance-action="update" data-id="${esc(row.id)}">修改</button><button type="button" class="danger void-action" data-attendance-action="void" data-id="${esc(row.id)}">作废</button>`:isAdmin()?`<button type="button" data-attendance-action="restore" data-id="${esc(row.id)}">恢复</button>`:''}</div>`;
+    return `<div class="actions record-actions">${row.status==='valid'?`<button type="button" data-attendance-action="update" data-id="${esc(row.id)}">修改</button><button type="button" class="danger void-action" data-attendance-action="void" data-id="${esc(row.id)}">作废</button>`:`<button type="button" data-attendance-action="restore" data-id="${esc(row.id)}">恢复</button>`}</div>`;
   }
   function revise(row,action){
     const title={update:'修改考勤',void:'作废考勤',restore:'恢复考勤'}[action];

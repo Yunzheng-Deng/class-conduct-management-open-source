@@ -10,6 +10,8 @@ import {recordDateOrder} from './record-order.js';
 import {createConductNotice} from './conduct-notice.js';
 import defaults from '../reasons.json' with { type: 'json' };
 import {createAttendanceHandlers} from './attendance.js';
+import {createAiRoutes} from './ai.js';
+import {createPermissionService} from './permissions.js';
 import {OFFICES,roleTitle,canManageCadres} from '../public/roles.js';
 import {isDateLabel} from '../public/record-date.js';
 
@@ -372,8 +374,8 @@ async function prepareChangeRecord(db, user, id, data, selected) {
   if (!Number.isInteger(data.version) || data.version !== old.version) fail(409, '记录已被他人更新，请刷新后重试');
   const op = data.action;
   if (!['update','void','restore'].includes(op)) fail(400, '未知操作');
-  if (op === 'restore') { admin(user); if (old.status !== 'void') fail(409, '记录已经有效'); }
-  else if (old.status !== 'valid') fail(409, '作废记录请先由管理员恢复');
+  if (op === 'restore') { staff(user); if (old.status !== 'void') fail(409, '记录已经有效'); }
+  else if (old.status !== 'valid') fail(409, '作废记录请先恢复');
   let reason = { id: old.reason_version_id, reason_code: old.reason_code, score_tenths: old.score_tenths,name:old.reason_name },prepared=null;
   if(op==='update'&&(Object.hasOwn(data,'reason')||Object.hasOwn(data,'points'))){
     prepared=freeReason(db,user,data.reason,data.points);
@@ -1010,7 +1012,37 @@ async function buildClassReportResponse(env, db, user, semesterId, format, { aud
   return new Response(bytes, { headers: { 'Content-Type': format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${name}`, 'Cache-Control': 'no-store' } });
 }
 
-const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter});
+const permissionService=createPermissionService({stmt,first,all,fail,json,body,now,admin,classNumber});
+const attendanceRoutes=createAttendanceHandlers({stmt,first,all,fail,json,current,writeSemester,staff,admin,clean,date:recordDate,body,freeReason,studentFilter,requirePermission:permissionService.requirePermission});
+const aiRoutes=createAiRoutes({
+  stmt,first,all,fail,json,clean,body,now,uuid,
+  admin,staff,current,writeSemester,summary,classNumber,
+  resolvePermissions:permissionService.resolvePermissions,
+  requirePermission:permissionService.requirePermission,
+  commitScoreItem:async({db,user,semester,item})=>{
+    const pts=Number(item.scoreTenths)/10;
+    return saveScorePlan(db,()=>prepareAddRecords(db,user,{
+      semesterId:semester.id,memberIds:[item.memberId],date:item.date,
+      reason:item.reason,points:pts,submissionId:'ai-'+uuid(),source:'AI智能登记',confirmDuplicate:true
+    },semester));
+  },
+  commitAttendanceItem:async({db,user,semester,item})=>{
+    const rawPeriods=Array.isArray(item.periods)?item.periods:[];
+    const allInts=rawPeriods.length>0&&rawPeriods.every(n=>Number.isInteger(n)&&n>=1&&n<=30);
+    const payload={
+      semesterId:semester.id,memberIds:[item.memberId],date:item.date,
+      kind:item.kind,
+      ...(allInts?{periods:rawPeriods}:{timeText:rawPeriods.join('、')||String(item.periods||'')}),
+      reason:item.reason||(item.kind==='leave'?'请假':''),
+      ...(item.kind==='absent'?{lessonCount:Math.max(1,rawPeriods.length||1)}:{}),
+      ...(item.kind==='late'?{deductionPoints:Number(item.deductionTenths||10)/10}:{}),
+      submissionId:'ai-'+uuid(),confirmDuplicate:true
+    };
+    const plan=await attendanceRoutes.prepareAdd(db,user,payload,semester);
+    if(plan.statements?.length)await db.batch(plan.statements);
+    return plan;
+  }
+});
 const conductNotice=createConductNotice({stmt,first,all,fail,json,body,current,writeSemester,admin,audit,validDate,now,uuid});
 const agent=createAgentRoutes({
   stmt,first,all,fail,json,clean,date,body,digest,now,hours,uuid,hex,current,
@@ -1113,9 +1145,12 @@ async function route(request, env, identity) {
   if (user.must_change_password) fail(403, '请先修改初始密码', { code: 'MUST_CHANGE_PASSWORD' });
   if(path==='/api/agent-tokens')return agent.manageTokens(request,env,db,user,url);
   advisorAccess.authorize(request,user,path);
+  if(path==='/api/permissions'||path.startsWith('/api/permissions/'))return permissionService.route({request,env,db,user,path});
+  if(path==='/api/ai'||path.startsWith('/api/ai/'))return aiRoutes.route({request,env,db,user,path,url});
   if(path==='/api/feedback'||path.startsWith('/api/feedback/'))return feedbackRoutes(request,db,user,url);
   if(path==='/api/developer-feedback')return developerFeedbackRoutes(request,db,user,url,env);
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
+    if(path==='/api/cadres/manage')await permissionService.requirePermission(db,user,'cadre.manage','当前账号未开通班委管理权限');
     return advisorCadres({request,db,user,path,url});
   }
   if(path==='/api/conduct-notice')return conductNotice(request,db,user,url);
@@ -1162,10 +1197,31 @@ async function route(request, env, identity) {
     if (url.searchParams.get('history')==='1') { admin(user); return json({ rows: await all(db, "SELECT * FROM reason_versions WHERE reason_code NOT GLOB 'common:*' ORDER BY reason_code,version DESC", []) }); }
     return json({ rows: await all(db, reasonQuery, []) });
   }
-  if (path === '/api/summary' && method === 'GET') return json(await summary(db, user, url.searchParams.get('semester')));
-  if (path === '/api/records' && method === 'GET') return json(await records(db, user, url.searchParams));
+  if (path === '/api/summary' && method === 'GET') {
+    const data = await summary(db, user, url.searchParams.get('semester'));
+    if (user.role !== 'student') {
+      const perms = await permissionService.resolvePermissions(db, user);
+      if (!perms.has('summary.view')) {
+        data.rows = user.student_id ? data.rows.filter(r => r.student_id === user.student_id) : [];
+      }
+    }
+    return json(data);
+  }
+  if (path === '/api/records' && method === 'GET') {
+    const targetStudent = url.searchParams.get('student') || '';
+    if (user.role !== 'student' && (!user.student_id || targetStudent !== user.student_id)) {
+      await permissionService.requirePermission(db, user, 'score.view', '当前账号未开通查看全班操行分记录权限');
+    }
+    return json(await records(db, user, url.searchParams));
+  }
   if (path === '/api/records' && method === 'POST') {
     const data=await body(request);
+    let scoreTenths=null;
+    if(Object.hasOwn(data,'points')&&Number.isFinite(Number(data.points)))scoreTenths=Math.round(Number(data.points)*10);
+    else if(data.reasonId){const r=await scoreReason(db,String(data.reasonId));if(r)scoreTenths=r.score_tenths;}
+    if(scoreTenths!==null&&scoreTenths!==0){
+      await permissionService.requirePermission(db,user,scoreTenths>0?'score.plus':'score.minus',scoreTenths>0?'当前账号未开通操行分加分权限':'当前账号未开通操行分扣分权限');
+    }
     const plan=await saveScorePlan(db,()=>prepareAddRecords(db,user,data));
     if(plan.alreadySaved)return json({saved:plan.alreadySaved,alreadySaved:true});
     return json({saved:plan.changes.length},201);
@@ -1178,6 +1234,8 @@ async function route(request, env, identity) {
   if (path === '/api/records/batch-void' && method === 'POST') return batchVoidRecords(db, user, await body(request));
   if (path.startsWith('/api/records/') && method === 'POST') {
     const data=await body(request);
+    const permMap={update:'score.edit',void:'score.void',restore:'score.restore'};
+    if(permMap[data.action])await permissionService.requirePermission(db,user,permMap[data.action],'当前账号未开通该操行分操作权限');
     const plan=await saveScorePlan(db,()=>prepareChangeRecord(db,user,path.split('/')[3],data));
     const result=plan.results.at(-1);
     if(!result.meta.changes)fail(409,'记录已被他人更新，请刷新后重试');

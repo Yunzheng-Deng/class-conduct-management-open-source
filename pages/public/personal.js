@@ -38,8 +38,10 @@ export function createPersonalPage({state,api,$,$$,esc,heading,points,signed,ope
     };
     const banner=score?hero('本学期操行分',points(own?.total),'分',[['基础分',base],['累计加分','+'+points(own?.plus)],['累计扣分','−'+points(own?.minus)]]):
       hero('本学期考勤记录',data.count,'条',[['请假',(own?.leave_count??0)+' 次'],['旷课',(own?.absent_count??0)+' 小节'],['迟到',(own?.late_count??0)+' 次']]);
+    const aiMe=state.aiMe;
+    const aiCard=aiMe?.canUse?`<button type="button" class="ai-entry-card" data-nav="aiChat"><span class="ai-orb" aria-hidden="true">AI</span><span class="ai-entry-meta"><strong>AI 数据助手 <span class="ai-badge">DeepSeek</span></strong><small>智能查询 · 趋势分析 · 周报/月报 · 剩余 ${Number(aiMe.remaining||0).toLocaleString()} Tokens</small></span><span aria-hidden="true" style="font-size:19px;color:var(--mint);font-weight:700">›</span></button>`:'';
     root.innerHTML=heading('我的','',tabs+action)+archivedNotice()+
-      '<div class="dash-layout"><div class="dash-stack">'+(own?banner:'<div class="empty">本学期暂无本人的名单信息</div>')+
+      '<div class="dash-layout"><div class="dash-stack">'+(own?banner:'<div class="empty">本学期暂无本人的名单信息</div>')+aiCard+
       '<section class="card dash-chart">正在读取…</section></div><section class="card dash-detail"><div class="dash-title"><h2>'+
       (score?'操行分明细':'考勤记录')+'</h2><span>按日期倒序</span></div><div class="dash-list">'+details(data.rows,!score,ctx)+'</div>'+
       `<div class="pagination" ${data.count<=100?'hidden':''}><span>共 ${data.count} 条 · 第 ${page} 页</span><button id="mine-previous" ${page<=1?'disabled':''}>上一页</button><button id="mine-next" ${page*100>=data.count?'disabled':''}>下一页</button></div></section></div>`;
