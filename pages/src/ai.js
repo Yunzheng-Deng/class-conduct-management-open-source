@@ -1,3 +1,4 @@
+import {canRegisterAny,canRegisterItem} from '../public/permissions.js';
 // DeepSeek AI 服务：各班班长独立接入、按人自定义 Token 额度、智能登记预览与人工确认、数据分析及 7 天对话历史。
 
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
@@ -229,7 +230,7 @@ export function createAiRoutes({
       const enabled = Boolean(quota.enabled);
       const hasChatPerm = perms.has('ai.query') || perms.has('ai.analysis') || perms.has('ai.report');
       const canUse = configured && enabled && hasChatPerm;
-      const canParse = configured && enabled && ['admin', 'cadre'].includes(user.role) && perms.has('ai.register');
+      const canParse = configured && enabled && ['admin', 'cadre'].includes(user.role) && perms.has('ai.register') && canRegisterAny(perms);
       const canBatch = canParse && perms.has('ai.batch');
       return json({
         configured,
@@ -421,6 +422,7 @@ export function createAiRoutes({
     // 7. AI 智能登记：自然语言解析（仅返回预览，绝不自动入库）
     if (path === '/api/ai/parse-entry' && method === 'POST') {
       if (requirePermission) await requirePermission(db, user, 'ai.register', '当前账号未开通 AI 登记权限');
+      if(resolvePermissions&&!canRegisterAny(await resolvePermissions(db,user)))fail(403,'请先开通考勤或操行分登记权限');
       const { cfg, quota, apiKey } = await requireAiAccess(env, db, user, { needWrite: true });
       const data = await body(request);
       const text = clean(data.text, '登记描述', 2000);
@@ -553,6 +555,10 @@ export function createAiRoutes({
       const items = Array.isArray(data.items) ? data.items : [];
       if (!items.length) fail(400, '请至少勾选一条需要提交的记录');
       if (items.length > 50) fail(400, '单次确认提交不能超过 50 条');
+      if(resolvePermissions){
+        const grants=await resolvePermissions(db,user);
+        if(items.some(item=>!canRegisterItem(grants,item)))fail(403,'存在未开通权限的登记项目，请重新核对');
+      }
       if (items.length > 1 && requirePermission) await requirePermission(db, user, 'ai.batch', '当前账号未开通 AI 批量登记权限');
 
       let savedCount = 0;
@@ -623,10 +629,11 @@ export function createAiRoutes({
 
       // 按角色准备真实业务数据上下文（学生仅限本人，班委/班长/导员可看本班）
       const summaryData = await summary(db, user, semester.id, semester);
-      const rows = summaryData.rows || [];
+      const personalOnly=user.role==='student'||(resolvePermissions&&!(await resolvePermissions(db,user)).has('summary.view'));
+      const rows = personalOnly ? summaryData.rows.filter(r=>r.student_id===user.student_id) : summaryData.rows;
       const baseTenths = Number(semester.base_score_tenths || 2900);
       let contextText = '';
-      if (user.role === 'student') {
+      if (personalOnly) {
         const own = rows.find(r => r.student_id === user.student_id) || rows[0];
         const recentScores = await all(db, `SELECT r.occurred_on, r.score_tenths, v.name AS reason_name
           FROM score_records r JOIN semester_students m ON m.id=r.semester_student_id JOIN reason_versions v ON v.id=r.reason_version_id

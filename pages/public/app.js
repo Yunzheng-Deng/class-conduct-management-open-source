@@ -179,22 +179,25 @@ async function enter(bootstrap){resetOverview();
     readCache.clear();
     readCache.set('/summary?semester='+encodeURIComponent(state.semester),{until:Date.now()+15000,promise:Promise.resolve(bootstrap.initial)});
   }
-  state.detailTab=null;state.view=canBrowseClass()?'overview':'mine';await renderShell();
+  state.detailTab=null;state.view=homeView();await renderShell();
 }
 const selectedSemester=()=>state.semesters.find(s=>s.id===state.semester);
 const isStaff=()=>['admin','cadre'].includes(state.user?.role);
 const isAdmin=()=>state.user?.role==='admin';
 const canEditRecords=()=>isStaff()||state.user?.role==='advisor';
-const canBrowseClass=()=>isStaff()||state.user?.role==='advisor';
+const hasPermission=key=>state.permissions?.has(key);
+const canBrowseClass=()=>hasPermission('summary.view');
+const homeView=()=>canBrowseClass()?'overview':state.user.role==='advisor'?'manage':'mine';
+const canImportDocuments=()=>isStaff();
 const exportTemplateReport=createTemplateExport({state,download,toast,busy,api,openDialog,esc});
 function importDocuments(onSaved){
   const semester=selectedSemester(),user=state.user;
   if(!isStaff()||semester?.status!=='current')return;
-  openDocumentImport({members:state.members,semester,api,openDialog,esc,withDuplicate,
+  openDocumentImport({hasPermission,members:state.members,semester,api,openDialog,esc,withDuplicate,
     active:()=>state.user===user&&isStaff()&&state.semester===semester.id,onSaved});
 }
 function bindRegistrationTabs(root,title,form,list,importButton){
-  if(!form||!list)return;
+  if(!form)return;
   const cards=form.querySelectorAll('.attendance-entry-layout>section');
   const date=form.querySelector('[data-date-fields]');
   if(cards.length===2&&date){
@@ -202,6 +205,7 @@ function bindRegistrationTabs(root,title,form,list,importButton){
     cards[0].querySelector('h2').textContent='选择学生';
     cards[1].querySelector('h2').textContent=title+'信息';
   }
+  if(!list)return;
   const head=$('.page-head',root);
   head.insertAdjacentHTML('afterend','<div class="sticky-tabs-bar"><div class="switch-tabs"><button data-register="new">登记'+title+'</button><button data-register="list">'+title+'记录</button></div></div>');
   const buttons=$$('[data-register]',root);
@@ -214,7 +218,7 @@ function bindRegistrationTabs(root,title,form,list,importButton){
   buttons.forEach(b=>b.onclick=()=>change(b.dataset.register));
   change(state.registerTab||'new');
 }
-const attendancePageOptions={bindRegistrationTabs,state,api,$,$$,esc,heading,notice,selectedSemester,isStaff,isAdmin,canEditRecords,openDialog,closeDialog,busy,toast,today,dateTime,download,xlsx,pdf,stamp,exportTemplateReport,importDocuments};
+const attendancePageOptions={hasPermission,canImportDocuments,bindRegistrationTabs,state,api,$,$$,esc,heading,notice,selectedSemester,isStaff,isAdmin,canEditRecords,openDialog,closeDialog,busy,toast,today,dateTime,download,xlsx,pdf,stamp,exportTemplateReport,importDocuments};
 const renderAttendance=createAttendancePage(attendancePageOptions);
 const renderAttendanceDetails=createAttendancePage({
   ...attendancePageOptions,
@@ -264,7 +268,7 @@ async function logoutAccount(button){await busy(button,async()=>{await api('/log
 async function renderShell(){
   const previous=$('.bottom-dock .dock-lens:not([hidden])')?.getBoundingClientRect();
   shellMediaController?.abort();shellMediaController=new AbortController();
-  const nav=createNavigation({user:state.user,view:state.view,icon,paths:navPaths,heading,aiStatus:state.aiMe});
+  const nav=createNavigation({user:state.user,permissions:state.permissions,view:state.view,icon,paths:navPaths,heading,aiStatus:state.aiMe});
   const classSelector=state.user.role==='advisor'?'<div class="topbar-context"><div class="class-context"><label for="class-picker">查看班级</label><select id="class-picker">'+state.user.classes.map(number=>'<option value="'+esc(number)+'" '+(number===state.user.classNumber?'selected':'')+'>软件技术'+esc(number)+'班</option>').join('')+'</select></div></div>':'';
   $('#app').innerHTML='<div class="shell dock-shell'+(state.user.role==='advisor'?' advisor-shell':'')+'"><section class="workspace"><header class="topbar"><a class="brand" href="#" aria-label="返回首页"><img class="system-brand-badge" src="/class-mark.svg" alt="考勤操行分管理系统徽章" width="44" height="44"><span><strong>软件技术 '+esc(state.user.classNumber||'26305')+' 班</strong><small id="current-term">'+esc(selectedSemester()?.name||'')+'</small></span></a>'+classSelector+'<div class="topbar-account"><div class="identity"><span class="user-avatar" aria-hidden="true">'+esc(state.user.name.slice(-1))+'</span><span class="identity-text"><strong>'+esc(state.user.name)+'</strong><small class="identity-role role-'+esc(state.user.role)+'">'+esc(roleTitle(state.user))+'</small></span></div></div></header><main class="content" id="content" tabindex="-1"></main></section>'+nav.html+'</div>';
   const scrollTopNow=()=>{window.scrollTo({top:0,behavior:'instant'});document.documentElement.scrollTop=0;document.body.scrollTop=0;};
@@ -290,7 +294,7 @@ async function renderShell(){
       shellMediaController.signal.addEventListener('abort',()=>ro.disconnect(),{once:true});
     }
   }
-  $('.topbar .brand').onclick=e=>{e.preventDefault();go(canBrowseClass()?'overview':'mine');};
+  $('.topbar .brand').onclick=e=>{e.preventDefault();go(homeView());};
   const classPicker=$('#class-picker');
   if(classPicker)classPicker.onchange=()=>switchAdvisorClass(classPicker.value);
   await renderContent();
@@ -334,7 +338,7 @@ async function renderContent({silent=false}={}){const seq=++renderSequence,root=
   if(state.view==='manage'){
     const sem=selectedSemester();
     const termLabel=sem?(sem.name+' · '+(sem.status==='archived'?'已归档':'当前学期')):'';
-    root.innerHTML=createNavigation({user:state.user,view:'manage',icon,paths:navPaths,heading,termLabel}).management();
+    root.innerHTML=createNavigation({user:state.user,permissions:state.permissions,view:'manage',icon,paths:navPaths,heading,termLabel}).management();
     management(root,state.user);
     return;
   }
@@ -429,6 +433,9 @@ function renderOverview(){const rows=state.members,own=state.user.role==='studen
     const visible=own?rows:filterAndSortOverview(rows,{search:state.summarySearch||'',belowBase:!attendance&&Boolean(state.summaryBelowBase),baseTenths,sort:state.summarySort});
     $('#summary-body').innerHTML=visible.map(r=>`<tr><td>${esc(r.student_no)}</td><td><strong>${esc(r.name)}</strong></td>${attendance?'<td>'+(r.leave_count??0)+'</td><td>'+(r.absent_count??0)+'</td><td>'+(r.late_count??0)+'</td>':'<td class="positive">+'+points(r.plus)+'</td><td class="negative">−'+points(r.minus)+'</td><td><strong>'+points(r.total)+'</strong></td>'}<td><button data-detail="${esc(r.student_id)}">看明细</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">暂无匹配学生</td></tr>';
     $('#summary-cards').innerHTML=visible.map(r=>`<article class="summary-card"><div class="summary-card-head"><div class="summary-card-meta"><strong>${esc(r.name)}</strong><small>${esc(r.student_no)}</small></div><div class="summary-card-right">${attendance?'':`<strong class="summary-card-total">${points(r.total)}</strong>`}<button type="button" data-detail="${esc(r.student_id)}">看明细</button></div></div><div class="summary-card-stats">${attendance?`<span>请假 <b>${r.leave_count??0}</b> 次</span><span>旷课 <b>${r.absent_count??0}</b> 节</span><span>迟到 <b>${r.late_count??0}</b> 次</span>`:`<span class="positive">加分 +${points(r.plus)}</span><span class="negative">扣分 −${points(r.minus)}</span>`}</div></article>`).join('')||'<div class="empty">暂无匹配学生</div>';
+    if(!hasPermission('student.detail')||!hasPermission(attendance?'attendance.view':'score.view')){
+      $$('[data-detail]').forEach(b=>b.remove());
+    }
     $$('[data-detail]').forEach(b=>b.onclick=()=>{rememberOverview(b);window.scrollTo({top:0,behavior:'instant'});state.detailTab=state.summaryTab;state.filters={student:b.dataset.detail};state.page=1;renderShell().catch(e=>toast(e.message));});
     syncSortHeaders();
   }
@@ -474,7 +481,7 @@ ${detail}${tail}
     }
   }
 }
-const canBatchVoid=()=>isStaff()&&selectedSemester()?.status==='current';
+const canBatchVoid=()=>hasPermission('score.void')&&isStaff()&&selectedSemester()?.status==='current';
 const isVoidableScore=r=>canBatchVoid()&&r.status==='valid'&&!r.submission_id?.startsWith('attendance:');
 function batchVoidBarHtml(rows){
   const eligible=rows.filter(isVoidableScore);
@@ -610,13 +617,17 @@ function mountEntryRecords(semester){
 function renderEntry(){
   const rows=state.members,sem=selectedSemester();
   if(!canEditRecords())return;
-  if(sem.status!=='current'){
+  const canView=hasPermission('score.view');
+  if(!canView&&sem.status!=='current'){$('#content').innerHTML=archivedNotice();return;}
+  if(sem.status!=='current'||!(hasPermission('score.plus')||hasPermission('score.minus'))){
     $('#content').innerHTML=heading('操行分登记','')+archivedNotice()+entryRecordsHtml();
     mountEntryRecords(sem);
     return;
   }
-  $('#content').innerHTML=heading('操行分登记','',isStaff()?'<button type="button" id="import-documents">导入文档</button>':'')+'<form id="entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><button type="button" class="mobile-student-trigger"><span class="trigger-main"><strong>选择学生</strong><small data-picker-count>已选0人</small></span><span class="trigger-action">点击选择 ›</span></button><div class="student-picker-panel"><input id="student-search" placeholder="搜索姓名或学号" aria-label="搜索学生"><div class="selection" style="margin-top:12px"><span id="selected-count">已选0人</span><div><button type="button" id="select-visible">选择搜索结果</button> <button type="button" id="clear-selected">清空</button></div></div><div class="students">'+rows.map(r=>'<label class="student-check" data-search="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></div></section><section class="card"><h2>2. 填写事项</h2>'+manualScoreFields('entry')+recordDateFields('entry','',sem,esc,today())+'<p class="muted">同一人、同一天、同一事由已有记录时，会先提醒，由你核对后决定是否继续。</p><div class="form-footer"><button type="submit" class="primary">确认登记</button></div></section></div></form>'+entryRecordsHtml();
-  const showLatest=mountEntryRecords(sem);
+  $('#content').innerHTML=heading('操行分登记','',canImportDocuments()?'<button type="button" id="import-documents">导入文档</button>':'')+'<form id="entry-form"><div class="two-col attendance-entry-layout"><section class="card"><h2>1. 选择学生</h2><button type="button" class="mobile-student-trigger"><span class="trigger-main"><strong>选择学生</strong><small data-picker-count>已选0人</small></span><span class="trigger-action">点击选择 ›</span></button><div class="student-picker-panel"><input id="student-search" placeholder="搜索姓名或学号" aria-label="搜索学生"><div class="selection" style="margin-top:12px"><span id="selected-count">已选0人</span><div><button type="button" id="select-visible">选择搜索结果</button> <button type="button" id="clear-selected">清空</button></div></div><div class="students">'+rows.map(r=>'<label class="student-check" data-search="'+esc(r.student_no+' '+r.name)+'"><input type="checkbox" name="members" value="'+esc(r.member_id)+'"><span>'+esc(r.name)+'<small>'+esc(r.student_no)+'</small></span></label>').join('')+'</div></div></section><section class="card"><h2>2. 填写事项</h2>'+manualScoreFields('entry')+recordDateFields('entry','',sem,esc,today())+'<p class="muted">同一人、同一天、同一事由已有记录时，会先提醒，由你核对后决定是否继续。</p><div class="form-footer"><button type="submit" class="primary">确认登记</button></div></section></div></form>'+(canView?entryRecordsHtml():'');
+  const direction=$('#entry-direction');
+  for(const option of [...direction.options])if(!hasPermission('score.'+option.value))option.remove();
+  const showLatest=canView?mountEntryRecords(sem):()=>{};
   bindRegistrationTabs($('#content'),'操行分',$('#entry-form'),$('#entry-records'),$('#import-documents'));
   if($('#import-documents'))$('#import-documents').onclick=()=>importDocuments(showLatest);
   const checked=()=>$$('input[name="members"]:checked'),selectionChanged=()=>{$('#selected-count').textContent='已选'+checked().length+'人';state.requestId=newSubmissionId();};
@@ -638,9 +649,17 @@ function renderEntry(){
 function filterHtml(filters,forLogs=false){const students=state.members,users=state.users;return `<form id="filter-form" class="toolbar">${forLogs?`<div><label>操作人</label><select name="operator"><option value="">全部操作人</option>${users.map(u=>`<option value="${esc(u.id)}" ${filters.operator===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></div>`:''}<div><label>学生</label>${state.user.role==='student'?`<input value="${esc(state.user.name)}" disabled>`:`<select name="student"><option value="">全部学生</option>${students.map(r=>`<option value="${esc(r.student_id)}" ${filters.student===r.student_id?'selected':''}>${esc(r.name)} · ${esc(r.student_no)}</option>`).join('')}</select>`}</div>${!forLogs?`<div><label>事由</label><input name="reasonText" maxlength="80" value="${esc(filters.reasonText||'')}" placeholder="输入事由关键词"></div>`:''}<div><label>开始日期</label><input name="from" type="date" value="${esc(filters.from||'')}"></div><div><label>结束日期</label><input name="to" type="date" value="${esc(filters.to||'')}"></div><button class="primary" type="submit">查询</button><button type="button" id="clear-filter">清空</button></form>`;}
 function params(filters,page=1){return new URLSearchParams({semester:state.semester,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v)),page});}
 function bindFilter(isLogs=false){$('#filter-form').onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));if(values.from&&values.to&&values.from>values.to){toast('开始日期不能晚于结束日期');return;}if(isLogs){state.logFilters=values;state.logsPage=1;renderLogs().catch(e=>toast(e.message));}else{state.filters=values;state.page=1;renderRecords().catch(e=>toast(e.message));}};$('#clear-filter').onclick=()=>{if(isLogs){state.logFilters={};state.logsPage=1;renderLogs().catch(e=>toast(e.message));}else{state.filters={};state.page=1;renderRecords().catch(e=>toast(e.message));}};}
-function rowActions(r){if(!canEditRecords()||selectedSemester().status!=='current')return '';if(r.submission_id?.startsWith('attendance:'))return '<span class="badge">随考勤同步</span>';if(state.user.role==='advisor')return r.status==='valid'?`<div class="actions record-actions"><button data-record="${esc(r.id)}" data-op="update">修改</button></div>`:'';return `<div class="actions record-actions">${r.status==='valid'?`<button data-record="${esc(r.id)}" data-op="update">修改</button><button class="danger void-action" data-record="${esc(r.id)}" data-op="void">作废</button>`:`<button data-record="${esc(r.id)}" data-op="restore">恢复</button>`}</div>`;}
+function rowActions(r){
+  if(!canEditRecords()||selectedSemester().status!=='current')return '';
+  if(r.submission_id?.startsWith('attendance:'))return '<span class="badge">随考勤同步</span>';
+  const button=(op,label)=>`<button ${op==='void'?'class="danger void-action"':''} data-record="${esc(r.id)}" data-op="${op}">${label}</button>`;
+  const actions=r.status==='valid'
+    ? (hasPermission('score.edit')?button('update','修改'):'')+(canBatchVoid()?button('void','作废'):'')
+    : isStaff()&&hasPermission('score.restore')?button('restore','恢复'):'';
+  return actions?`<div class="actions record-actions">${actions}</div>`:'';
+}
 function detailsHeader(active){
-  const buttons=[['scores','操行分明细'],['attendance','考勤明细']];
+  const buttons=[['scores','操行分明细'],['attendance','考勤明细']].filter(([id])=>hasPermission(id==='scores'?'score.view':'attendance.view'));
   const selected=state.members?.find(r=>r.student_id===state.filters.student);
   return heading(selected?esc(selected.name):'班级汇总',selected?esc(selected.student_no):'','<button type="button" id="details-back">返回汇总名单</button>')+`<div class="export-choice detail-tabs" role="group" aria-label="明细类型">${buttons.map(([id,label])=>`<button type="button" data-detail-tab="${id}" class="${id===active?'primary':''}" aria-pressed="${id===active}">${label}</button>`).join('')}</div>`;
 }
@@ -902,7 +921,7 @@ async function applyRoleIdentity(identity){
   if(previous.role===identity.role&&(previous.officeName||'')===identity.officeName)return;
   resetOverview();state.user={...previous,role:identity.role,officeName:identity.officeName};
   state.members=[];state.users=[];state.filters={};state.page=1;readCache.clear();
-  closeDialog();state.detailTab=null;state.view=canBrowseClass()?'overview':'mine';
+  closeDialog();await Promise.all([refreshPermissions(),refreshAiMe()]);state.detailTab=null;state.view=homeView();
   await renderShell();toast('班委身份已更新');
 }
 function captureEntryForm(){

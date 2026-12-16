@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {fixture,password} from './fixture.mjs';
 import {onRequest} from '../functions/api/[[path]].js';
 import {
+  permissionGroups, groupStatus, togglePermissionGroup, canRegisterItem, canRegisterAny,
   PERMISSION_CATALOG,
   allowedCatalogForRole,
   normalizePermissions
@@ -123,4 +124,46 @@ test('分身份权限接口：班长控制班委/导员/学生权限即时生效
     data:{accountType:'class',accountId:'Aalpha-user',permissions:['attendance.leave','ai.register','ai.analysis','ai.report']}
   })).value;
   assert.deepEqual(savedStu.permissions,['ai.analysis','ai.report']);
+});
+
+test('六项业务开关按身份显示，旧的部分授权不会因修改其他项被扩大',()=>{
+  const labels=tier=>permissionGroups(tier).map(g=>g.label);
+  assert.deepEqual(labels('deputy'),['考勤登记','操行分登记','记录管理','数据查看','班级管理','AI 助手']);
+  assert.deepEqual(labels('student'),['AI 助手']);
+  assert.ok(!labels('advisor').includes('AI 助手'));
+  assert.ok(!labels('cadre').includes('班级管理'));
+  const old=new Set(['score.minus']);
+  const group=permissionGroups('cadre').find(g=>g.id==='score');
+  const grants=togglePermissionGroup('cadre',old,'attendance');
+  assert.equal(groupStatus(group,grants),'mixed');
+  assert.equal(grants.has('score.plus'),false);
+  assert.equal(grants.has('attendance.view'),false);
+  assert.equal(grants.has('attendance.late'),true);
+  const all=togglePermissionGroup('cadre',grants,'score');
+  assert.equal(groupStatus(group,all),'on');
+  assert.equal(groupStatus(group,togglePermissionGroup('cadre',all,'score')),'off');
+});
+
+test('记录管理与查看联动，AI 登记受业务开关约束',()=>{
+  const keys=togglePermissionGroup('cadre',new Set(),'records');
+  assert.ok(['attendance.edit','score.void','attendance.restore','student.detail','summary.view'].every(k=>keys.has(k)));
+  assert.equal(togglePermissionGroup('cadre',keys,'view').size,0);
+  const ai=togglePermissionGroup('cadre',new Set(),'ai');
+  assert.equal(canRegisterAny(ai),false);
+  const grants=togglePermissionGroup('cadre',ai,'score');
+  assert.equal(canRegisterItem(grants,{type:'score',scoreTenths:-10}),true);
+  assert.equal(canRegisterItem(grants,{type:'attendance',kind:'late'}),false);
+});
+
+test('仅开考勤登记时，班委可以登记迟到，首页仅显示本人',async t=>{
+  const s=await fixture();
+  t.after(()=>s.close());
+  const call=client(s.env);
+  const admin=await login(call,'A001');
+  const cookie=await login(call,'A002');
+  const permissions=[...togglePermissionGroup('cadre',new Set(),'attendance')];
+  await call('/api/permissions',{cookie:admin,data:{accountType:'class',accountId:'Acadre-user',permissions}});
+  const {value}=await call('/api/bootstrap',{cookie});
+  assert.deepEqual(value.initial.rows.map(r=>r.student_id),['Acadre']);
+  await call('/api/attendance',{cookie,status:201,data:{semesterId:'Acurrent',memberIds:['Acurrent-alpha'],date:'2026-10-18',kind:'late',timeText:'上午',deductionPoints:1,submissionId:'test-attendance-only'}});
 });

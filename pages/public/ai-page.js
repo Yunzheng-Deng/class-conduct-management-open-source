@@ -1,3 +1,4 @@
+import {canRegisterItem} from './permissions.js';
 // DeepSeek AI 前端界面：AI 智能登记（解析预览+人工确认）、AI 数据助手（分析/报告/7天历史）、班长端接入与额度管理。
 import {attendanceKinds, attendancePeriods} from './attendance.js';
 
@@ -58,7 +59,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       const countEl = $('#ai-preview-count', root);
       if (!previewItems.length) { card.hidden = true; return; }
       card.hidden = false;
-      const checkedCount = previewItems.filter(i => i.checked && i.memberId).length;
+      const checkedCount = previewItems.filter(i => !i.blocked && i.checked && i.memberId).length;
       countEl.textContent = `共解析 ${previewItems.length} 条 · 已勾选 ${checkedCount} 条`;
       list.innerHTML = previewItems.map((item, idx) => {
         const isAtt = item.type === 'attendance';
@@ -70,7 +71,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
           ? `${esc(item.date)} · ${esc(attendancePeriods(item.periods))} · ${esc(item.reason)}`
           : `${esc(item.date)} · ${esc(item.reason)}`;
         return `<label class="ai-preview-item${hasWarn ? ' has-warn' : ''}">
-          <input type="checkbox" data-preview-check="${idx}" ${item.checked && item.memberId ? 'checked' : ''} ${!item.memberId ? 'disabled' : ''}>
+          <input type="checkbox" data-preview-check="${idx}" ${item.checked && item.memberId ? 'checked' : ''} ${item.blocked || !item.memberId ? 'disabled' : ''}>
           <div class="ai-preview-body">
             <div>
               <span class="ai-tag ${isAtt ? 'att' : 'sco'}">${isAtt ? '考勤 · ' + (attendanceKinds[item.kind] || item.kind) : '操行分'}</span>
@@ -85,7 +86,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       }).join('');
       $$('[data-preview-check]', list).forEach(cb => cb.onchange = () => {
         previewItems[Number(cb.dataset.previewCheck)].checked = cb.checked;
-        const c = previewItems.filter(i => i.checked && i.memberId).length;
+        const c = previewItems.filter(i => !i.blocked && i.checked && i.memberId).length;
         countEl.textContent = `共解析 ${previewItems.length} 条 · 已勾选 ${c} 条`;
         $('#ai-commit-btn', root).textContent = `人工核对无误，确认提交（${c} 条）`;
       });
@@ -96,7 +97,8 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       const text = $('#ai-entry-input', root).value.trim();
       if (!text) { toast('请先输入要登记的内容'); return; }
       const res = await api('/ai/parse-entry', { text, semesterId: state.semester });
-      previewItems = res.items || [];
+      previewItems = (res.items || []).map(item=>canRegisterItem(state.permissions,item)?item:
+        {...item,checked:false,blocked:true,warnings:['未开通对应登记权限']});
       if (!previewItems.length) { toast('未解析出有效记录，请补充姓名和事项重试'); }
       else toast(`已解析 ${previewItems.length} 条（消耗 ${res.tokensUsed} Tokens），请人工核对`);
       const nextMe = await refreshAiMe();
@@ -108,7 +110,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
     });
 
     $('#ai-commit-btn', root).onclick = e => busy(e.currentTarget, async () => {
-      const selected = previewItems.filter(i => i.checked && i.memberId);
+      const selected = previewItems.filter(i => !i.blocked && i.checked && i.memberId);
       if (!selected.length) { toast('请至少勾选一条有效记录'); return; }
       const res = await api('/ai/commit-entry', { semesterId: state.semester, items: selected });
       toast(`已正式提交 ${res.saved} 条记录` + (res.errors?.length ? `（${res.errors.length} 条跳过）` : ''));

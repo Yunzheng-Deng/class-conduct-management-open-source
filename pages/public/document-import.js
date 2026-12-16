@@ -235,7 +235,8 @@ function duplicateNoticeHtml(check,esc){
   return '';
 }
 
-export function openDocumentImport({members,semester,api,openDialog,esc,active,onSaved}){
+export function openDocumentImport({members,semester,api,openDialog,esc,active,onSaved,hasPermission=()=>true}){
+  const allowed=r=>hasPermission(r.type==='score'?(Number(r.points)>0?'score.plus':'score.minus'):'attendance.'+r.type);
   openDialog('<h2>批量导入文档 / Excel</h2><p class="muted">支持直接从 Excel 复制粘贴「学号/姓名、日期、事由、分值」明细表或「首行事由、首列学生、格子填分值」二维表，也支持上传文件或粘贴文字。导入前自动执行跨日期查重。</p><label>选择文件（Excel、Word、TXT、CSV、TSV）<input id="import-file" type="file" accept=".xlsx,.docx,.txt,.csv,.tsv"></label><label>或粘贴 Excel 表格 / 文档文字<textarea id="import-text" rows="6" placeholder="示例1（明细表，直接从 Excel 复制）：&#10;学号&#9;日期&#9;事由&#9;分值&#10;2026001&#9;2026-11-12&#9;志愿服务&#9;+2&#10;&#10;示例2（二维表，直接从 Excel 复制）：&#10;姓名&#9;志愿服务&#9;早自习全勤&#10;张三&#9;+2&#9;+1"></textarea></label><div class="form-footer"><button id="import-analyze" class="primary">识别并查重预览</button></div><p id="import-status" role="status"></p><div id="import-preview"></div>');
   const root=document.getElementById('dialog-body'),dialog=root.closest('dialog');
   const find=selector=>root.querySelector(selector);
@@ -286,7 +287,7 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
           list.forEach((r,idx)=>{
             const pts=Number(r.points);
             const dateOk=r.date&&(isDateLabel(r.date)||(r.date>=semester.start_date&&r.date<=semester.end_date));
-            if(!r.saved&&r.type==='score'&&r.memberId&&dateOk&&r.detail&&r.detail.length<=80&&Number.isFinite(pts)&&Math.abs(pts)<=10000&&Math.abs(pts*2-Math.round(pts*2))<1e-8&&pts!==0){
+            if(!r.saved&&allowed(r)&&r.type==='score'&&r.memberId&&dateOk&&r.detail&&r.detail.length<=80&&Number.isFinite(pts)&&Math.abs(pts)<=10000&&Math.abs(pts*2-Math.round(pts*2))<1e-8&&pts!==0){
               validScores.push({rowIndex:idx,memberId:r.memberId,date:r.date,reason:r.detail,points:pts,source:r.source||''});
             }
           });
@@ -323,12 +324,12 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
             const wrongSign=r.type==='score'&&r.direction==='加分'&&Number(r.points)<0;
             const invalidPoints=r.type==='absent'?absencePoints(Number(r.points)/POINTS_PER_LESSON)===null:r.type!=='leave'&&(r.points===''||!Number.isFinite(Number(r.points))||Math.abs(r.points)>10000||
               Math.abs(r.points*2-Math.round(r.points*2))>1e-8||(r.type==='score'&&Number(r.points)===0));
-            const missing=!r.memberId||!r.date||invalidPoints||wrongSign||(['score','leave'].includes(r.type)&&!r.detail);
+            const missing=!allowed(r)||!r.memberId||!r.date||invalidPoints||wrongSign||(['score','leave'].includes(r.type)&&!r.detail);
             const tone=missing?'err':hasDup?'warn':'ok';
             if(tone==='err')errCount++;else if(tone==='warn')warnCount++;else okCount++;
             const badge=tone==='err'?'需修正':tone==='warn'?'疑似重复':'可导入';
             const ready=tone==='ok'&&r.selected!==false;
-            const errNotice=missing?`<p class="notice danger">${esc((!r.memberId&&r.matchError)||(wrongSign?'加分列出现负值，请核对后手动勾选':r.dateError&&!r.date?'原日期无效或超出学期，请手动更正':'')||(!r.date?'缺少发生日期（可在上方统一补填或手动选择）':r.type==='absent'?'请核对旷课小节数，每小节扣2分':!r.detail?'缺少事由说明':'分值须为0.5的倍数（非零）'))}</p>`:'';
+            const errNotice=!allowed(r)?'<p class="notice danger">未开通该类登记权限，此行不会自动勾选。</p>':missing?`<p class="notice danger">${esc((!r.memberId&&r.matchError)||(wrongSign?'加分列出现负值，请核对后手动勾选':r.dateError&&!r.date?'原日期无效或超出学期，请手动更正':'')||(!r.date?'缺少发生日期（可在上方统一补填或手动选择）':r.type==='absent'?'请核对旷课小节数，每小节扣2分':!r.detail?'缺少事由说明':'分值须为0.5的倍数（非零）'))}</p>`:'';
             const warnNotice=possibleDouble?'<p class="notice warn">同一学生同日另有扣分，请核对是否重复。</p>':duplicateNoticeHtml(check,esc);
             const dateFields=recordDateFields('import-row-'+i,r.date,semester,esc,'',{allowBlank:true});
             return `<fieldset class="card import-row-${tone}" data-row-index="${i}" data-has-dup="${hasDup?'1':'0'}"><legend>第 ${i+1} 行 <span class="import-badge import-badge-${tone}">${badge}</span></legend><p class="muted break">${esc(r.original)}</p>${errNotice}${warnNotice}<label><input type="checkbox" name="include" style="width:auto;min-height:0" ${ready?'checked':''}> ${hasDup?'我已核对，确认仍要导入此条':'导入此条'}</label><div class="form-row"><label>学生<select name="memberId"><option value="">请选择学生</option>${options}</select></label><label>类型<select name="type">${kinds}</select></label></div><div class="form-row">${dateFields}<label><span data-unit>分值</span><input name="points" type="number" step="0.5" value="${esc(r.points)}"><small data-cost></small></label></div><label>事由或时间说明<input name="detail" value="${esc(r.detail)}"></label><small data-result role="status"></small></fieldset>`;
@@ -439,6 +440,8 @@ export function openDocumentImport({members,semester,api,openDialog,esc,active,o
             if(!pending.length){status.textContent='请勾选要导入的记录';return;}
             const bad=pending.find(r=>!r.memberId||!r.date||!r.dateValid||(['score','leave'].includes(r.type)&&!r.detail)||(r.type!=='leave'&&(!r.rawPoints||!r.pointsValid||(r.type==='score'&&Number(r.rawPoints)===0))));
             if(bad){status.textContent='第 '+(bad.i+1)+' 行资料缺失或格式有误，请核对后再导入。';return;}
+            const denied=pending.find(r=>!allowed(r));
+            if(denied){status.textContent='第 '+(denied.i+1)+' 行未开通对应登记权限，请取消勾选。';return;}
             const scoreRows=pending.filter(r=>r.type==='score');
             const attRows=pending.filter(r=>r.type!=='score');
             if(scoreRows.length>100){status.textContent='单次批量导入操行分最多 100 条，请取消部分勾选后分批导入。';return;}

@@ -1,4 +1,4 @@
-// 分身份 8 组 24 项独立权限目录与联动校验（前后端共用）
+// 保留已存储的权限键，管理界面按业务合并。
 
 export const PERMISSION_CATALOG = Object.freeze([
   ['考勤登记', 'attendance.leave', '请假', [], 'cadre'],
@@ -83,4 +83,45 @@ export function normalizePermissions(tier, keys) {
     }
   }
   return PERMISSION_CATALOG.filter(c => result.has(c.key)).map(c => c.key);
+}
+
+// 旧配置可能仅启用了部分子项。只有明确切换时才修改这一组。
+export function permissionGroups(tier) {
+  const allowed = new Set(allowedCatalogForRole(tier).map(item => item.key));
+  return [
+    ['attendance','考勤登记','请假、迟到、旷课',['attendance.leave','attendance.late','attendance.absent']],
+    ['score','操行分登记','加分、扣分',['score.plus','score.minus']],
+    ['records','记录管理',tier==='advisor'?'修改考勤和操行分记录':'修改、作废、恢复考勤和操行分记录',
+      ['attendance.edit','score.edit',...(tier==='advisor'?[]:['attendance.void','attendance.restore','score.void','score.restore'])]],
+    ['view','数据查看','班级汇总、学生明细和历史记录',['summary.view','student.detail','attendance.view','score.view']],
+    ['manage','班级管理','查看名单、管理班委',['roster.view','cadre.manage']],
+    ['ai','AI 助手',tier==='student'?'仅分析本人数据和生成个人报告':'查询、分析、报告，AI 登记跟随登记权限',['ai.register','ai.batch','ai.query','ai.analysis','ai.report']]
+  ].map(([id,label,description,keys])=>({id,label,description,keys:keys.filter(k=>allowed.has(k))}))
+   .filter(group=>group.keys.length);
+}
+
+export function groupStatus(group, keys) {
+  const n=group.keys.filter(k=>keys.has(k)).length;
+  return n===0?'off':n===group.keys.length?'on':'mixed';
+}
+
+export function togglePermissionGroup(tier, keys, id) {
+  const next=new Set(keys);
+  const groups=permissionGroups(tier);
+  const group=groups.find(g=>g.id===id);
+  if (!group || tier==='admin') return next;
+  const enable=groupStatus(group,next)!=='on';
+  for (const key of group.keys) enable?next.add(key):next.delete(key);
+  if (enable && id==='records') for (const key of groups.find(g=>g.id==='view').keys) next.add(key);
+  if (!enable && id==='view') for (const key of groups.find(g=>g.id==='records').keys) next.delete(key);
+  return new Set(normalizePermissions(tier,[...next]));
+}
+
+export function canRegisterAny(keys) {
+  return ['score.plus','score.minus','attendance.leave','attendance.late','attendance.absent'].some(k=>keys.has(k));
+}
+
+export function canRegisterItem(keys,item) {
+  if(item?.type==='score')return keys.has(item.scoreTenths>0?'score.plus':'score.minus');
+  return item?.type==='attendance'&&['leave','late','absent'].includes(item.kind)&&keys.has('attendance.'+item.kind);
 }

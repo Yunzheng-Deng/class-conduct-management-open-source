@@ -73,7 +73,7 @@ export function createPermissionService({ stmt, first, all, fail, json, body, no
         try { storedMap.set(`${r.account_type}:${r.account_id}`, JSON.parse(r.permissions_json)); } catch {}
       }
 
-      // 读取已授权到本班的导员账号（由班长在本班独立控制其 6 组 17 项权限）
+      // 读取已授权到本班的导员账号（由班长在本班独立控制其权限）
       const advisorDb = env.ADVISOR_DB || env.DB;
       let advisors = [];
       if (advisorDb) {
@@ -146,7 +146,7 @@ export function createPermissionService({ stmt, first, all, fail, json, body, no
         const target = await first(db, "SELECT id, role, office_name FROM users WHERE id=? AND status='enabled'", [accountId]);
         if (!target) fail(404, '未找到该班级成员');
         tier = roleTier(target);
-        if (tier === 'admin') fail(403, '班长默认拥有全部 24 项最高权限，不可修改或关闭');
+        if (tier === 'admin') fail(403, '班长默认拥有全部权限，不可修改或关闭');
       }
 
       const normalized = normalizePermissions(tier, data.permissions);

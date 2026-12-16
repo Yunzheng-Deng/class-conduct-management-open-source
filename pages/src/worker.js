@@ -700,7 +700,7 @@ async function importRoster(db, user, data) {
   return json({ added: memberRows.length, count: members.length + memberRows.length, credentials });
 }
 async function manageUser(db, actor, id, data) {
-  if(data.action==='role'){if(!canManageCadres(actor))fail(403,'仅班长或副班长可以管理班委');}else admin(actor);
+  if(data.action==='role'){await permissionService.requirePermission(db,actor,'cadre.manage','当前账号未开通班委管理权限');if(!canManageCadres(actor))fail(403,'仅班长或副班长可以管理班委');}else admin(actor);
   const target = await first(db, 'SELECT u.*,s.name,s.student_no FROM users u JOIN students s ON s.id=u.student_id WHERE u.id=?', [id]);
   if (!target) fail(404, '账号不存在');
   if(actor.role!=='admin'&&(target.id===actor.id||target.role==='admin'||target.role==='cadre'&&target.office_name==='副班长'))fail(403,'班长和副班长职位由班长任免');
@@ -1114,6 +1114,9 @@ async function route(request, env, identity) {
     const semesters=await semesterRows(db);
     const semester=semesters.find(s=>s.id===url.searchParams.get('semester'))||semesters.find(s=>s.status==='current')||semesters[0];
     const initial=semester?await summary(db,user,semester.id,semester):null;
+    if(initial&&user.role!=='student'&&!(await permissionService.resolvePermissions(db,user)).has('summary.view')){
+      initial.rows=initial.rows.filter(row=>user.student_id&&row.student_id===user.student_id);
+    }
     return json({initialized:true,user:publicUser(user,env),semesters,initial});
   }
   const user = await authenticate();
@@ -1149,8 +1152,13 @@ async function route(request, env, identity) {
   if(path==='/api/ai'||path.startsWith('/api/ai/'))return aiRoutes.route({request,env,db,user,path,url});
   if(path==='/api/feedback'||path.startsWith('/api/feedback/'))return feedbackRoutes(request,db,user,url);
   if(path==='/api/developer-feedback')return developerFeedbackRoutes(request,db,user,url,env);
+  if(path==='/api/cadres'||path==='/api/cadres/history'||path==='/api/cadres/manage'){
+    await permissionService.requirePermission(db,user,'cadre.manage','当前账号未开通班委管理权限');
+  }
+  if(user.role==='advisor'&&['/api/class-report','/api/class-report-link'].includes(path)){
+    await permissionService.requirePermission(db,user,'summary.view','当前账号未开通数据查看权限');
+  }
   if(path==='/api/cadres/manage'||path==='/api/cadres/history'||user.role==='advisor'&&path==='/api/cadres'){
-    if(path==='/api/cadres/manage')await permissionService.requirePermission(db,user,'cadre.manage','当前账号未开通班委管理权限');
     return advisorCadres({request,db,user,path,url});
   }
   if(path==='/api/conduct-notice')return conductNotice(request,db,user,url);
@@ -1226,9 +1234,16 @@ async function route(request, env, identity) {
     if(plan.alreadySaved)return json({saved:plan.alreadySaved,alreadySaved:true});
     return json({saved:plan.changes.length},201);
   }
-  if (path === '/api/records/batch-import/preview' && method === 'POST') return previewBatchImport(db, user, await body(request));
-  if (path === '/api/records/batch-import' && method === 'POST') return batchImportRecords(db, user, await body(request));
+  if (['/api/records/batch-import/preview','/api/records/batch-import'].includes(path)&&method==='POST'){
+    const data=await body(request);
+    const keys=await permissionService.resolvePermissions(db,user);
+    if(Array.isArray(data.rows)&&data.rows.some(row=>!keys.has(Number(row?.points)>0?'score.plus':'score.minus'))){
+      fail(403,'未开通对应的操行分登记权限');
+    }
+    return path.endsWith('/preview')?previewBatchImport(db,user,data):batchImportRecords(db,user,data);
+  }
   const undoBatchMatch = /^\/api\/records\/batch-import\/([^/]+)\/undo$/.exec(path);
+  if(undoBatchMatch||path==='/api/records/batch-void')await permissionService.requirePermission(db,user,'score.void','当前账号未开通作废权限');
   if (undoBatchMatch && method === 'GET') return undoBatchImport(db,user,clean(undoBatchMatch[1],'批次编号',64),null);
   if (undoBatchMatch && method === 'POST') return undoBatchImport(db, user, clean(undoBatchMatch[1], '批次编号', 64), (await body(request))??{});
   if (path === '/api/records/batch-void' && method === 'POST') return batchVoidRecords(db, user, await body(request));

@@ -96,6 +96,7 @@ export function bindReasonPicker(form,prefix,{api,esc,toast,isAdmin,classKey}){
     const applyReason=item=>{fillReason(item);dialog.close();};
 
     const renderGroup=(type,label,iconHtml,items)=>{
+      if(direction&&![...direction.options].some(o=>o.value===type))return '';
       if(!items.length){
         return `<div class="period ${type==='minus'?'is-minus':''}">${iconHtml}${label}</div><p class="reason-empty-group">暂无${label}</p>`;
       }
