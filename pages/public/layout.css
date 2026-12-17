@@ -1,0 +1,118 @@
+/* Shared screen layout. Keep navigation, floating pickers and print layouts independent. */
+@media screen {
+  :root {
+    --ui-gap:20px;
+    --ui-pad:22px;
+    --ui-radius:25px;
+    --ui-title:26px;
+    --ui-heading:18px;
+    --ui-field:48px;
+    --ui-action:40px;
+    --ui-ink:#103f34;
+    --ui-muted:#526f65;
+    --ui-line:rgba(23,80,59,.12);
+    --ui-panel:rgba(250,253,251,.86);
+    --ui-shadow:0 9px 26px #0e3c2e0c,inset 0 1px 1px #fff8;
+  }
+  @media(max-width:1023px){
+    :root {--ui-pad:16px;--ui-gap:14px;--ui-radius:22px;--ui-title:22px;--ui-action:36px}
+  }
+  @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+    :root {--ui-panel:#f6faf8;--ui-line:#728e82;--ui-muted:#33463f}
+  }
+  .dock-shell,.login-page,dialog {
+    --radius-control:15px;
+    --color-muted:var(--ui-muted);
+    --sub:var(--ui-muted);
+    --ink:var(--ui-ink);
+    --line:var(--ui-line);
+    --surface:var(--ui-panel);
+    font-variant-numeric:tabular-nums;
+  }
+  #content .page-head{gap:12px;margin-bottom:var(--ui-gap);align-items:center}
+  #content .page-head h1,.login-page .login-form-card h1 {
+    font-size:var(--ui-title);line-height:1.32;color:var(--ui-ink);font-weight:700;
+    margin:0;overflow-wrap:anywhere;
+  }
+  #content .page-head-main p{margin:5px 0 0;color:var(--ui-muted);font-size:13px;line-height:1.55}
+  #content :is(.page-head,.table-title)>button:not(.danger,.primary),
+  #content .page-head-main>.back-hub{
+    color:var(--mint);border-radius:22px;padding:6px 13px;font-weight:600;
+    font-size:13px;min-height:var(--ui-action);
+  }
+  #content .page-head-main>.back-hub{padding-left:8px}
+  #content .sticky-tabs-bar{margin-block:-6px calc(var(--ui-gap) - 6px)}
+  #content :is(.dash-layout,.dash-stack,.hub-grid,.notice-grid,.two-col,.attendance-entry-layout){
+    gap:var(--ui-gap);
+  }
+  #content .card,#content :is(.dash-layout,.hub-grid,.attendance-entry-layout) .card,
+  #content .notice-publication,.login-page .login-form-card{
+    border-radius:var(--ui-radius);background:var(--ui-panel);box-shadow:var(--ui-shadow);
+    border:1px solid var(--glass-stroke);color:var(--ui-ink);
+  }
+  #content .card,#content :is(.dash-layout,.hub-grid,.attendance-entry-layout) .card,
+  #content .notice-publication{padding:var(--ui-pad);min-width:0}
+  #content>.card{margin-bottom:var(--ui-gap)}
+  #content .dash-hero{border-radius:var(--ui-radius);padding-inline:var(--ui-pad)}
+  #content :is(.card,.table-title,.feedback-toolbar,.dash-title,.notice-publication) h2,
+  .login-page .auth-content>h2,#dialog:not(.registration-confirm) h2{
+    font-size:var(--ui-heading);line-height:1.45;color:var(--ui-ink);font-weight:700;overflow-wrap:anywhere;
+  }
+  #content .card>h2:first-child{margin:0 0 14px}
+  #content .hub-grid .card>h2:first-child{margin-bottom:5px}
+  #content :is(.table-title,.feedback-toolbar){gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  #content :is(.table-title,.feedback-toolbar) h2{margin:0}
+  #content :is(.actions,.pagination,.feedback-pagination,.cadre-actions,.ai-chips,.feedback-filters){
+    display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+  }
+  #content :is(.actions,.pagination,.feedback-pagination,.cadre-actions)>button{
+    min-height:var(--ui-action);height:auto;padding:7px 13px;font-size:13px;border-radius:14px;
+  }
+  #content :is(.feedback-toolbar,.form-row)>*{min-width:0}
+  #content :is(.toolbar,.feedback-filters) button:not(.glass-select-trigger,.period-toggle){min-height:var(--ui-field)}
+  #content :is(.toolbar,.form-row) label,.login-page .login-field label,#password-form label,
+  #dialog label:not(.student-check){color:var(--ui-ink);font-size:14px;font-weight:600}
+  :is(#content,.login-page,#dialog) :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="hidden"]),select:not(.glass-select-native),.glass-select-trigger,textarea){
+    border-radius:var(--radius-control);font-size:15px;
+  }
+  :is(#content,.login-page,#dialog) :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="hidden"]),select:not(.glass-select-native),.glass-select-trigger){
+    min-height:var(--ui-field);
+  }
+  :is(#content,.login-page,#dialog) :is(input,textarea,.glass-select-trigger):focus-visible{
+    outline:2px solid #15785d;outline-offset:2px;
+  }
+  #content :is(.form-footer,.pagination):not([hidden]){column-gap:10px;row-gap:8px}
+  #content :is(.actions,.pagination,.feedback-pagination,.cadre-actions,.ai-chips,.feedback-filters)[hidden]{display:none}
+  #content .form-footer>button.primary,.login-page .login-submit,#dialog .form-footer>button.primary{
+    min-height:var(--ui-field);font-size:15px;font-weight:650;
+  }
+  #content :is(.perm-member-card,.perm-item,.cadre-person,.record-card,.attendance-record,.ai-entry-card){
+    border-radius:16px;min-width:0;
+  }
+  #content :is(.perm-member-head,.perm-item-text,.ai-entry-meta,.cadre-person)>*{overflow-wrap:anywhere}
+  #content .perm-member-head .ai-badge{flex:none}
+  #content :is(.empty,.notice,.muted,.feedback-meta,.version-note){line-height:1.6;overflow-wrap:anywhere}
+  #content .version-note{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
+  #content .version-note small{font-size:inherit}
+  #dialog:not(.registration-confirm){border-radius:var(--ui-radius);padding:var(--ui-pad);color:var(--ui-ink)}
+  #dialog:not(.registration-confirm) #dialog-body>h2:first-child{padding-right:32px;margin:0 0 14px}
+  #content .toolbar>div {flex:1 1 145px;min-width:135px}
+  @media(max-width:768px){
+    #content .toolbar {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}
+    #content .toolbar>div {min-width:0}
+    #content .toolbar>button {width:100%}
+    #content .toolbar input[type=date]{padding-inline:8px;min-width:0}
+  }
+  @media(max-width:360px){
+    #content .toolbar>div:has(input[type=date]){grid-column:1/-1}
+    #content .toolbar .glass-select-trigger{padding-inline:8px;gap:4px}
+  }
+  @media(max-width:420px){
+    #content .page-head{gap:8px}
+    #content .page-head-main{gap:9px}
+    #content .page-head-main:has(p){align-items:flex-start}
+    #content .page-head-main:has(p) .back-hub{margin-top:0}
+    #content .switch-tabs button{padding-inline:11px}
+    #content .form-row{column-gap:10px}
+  }
+}

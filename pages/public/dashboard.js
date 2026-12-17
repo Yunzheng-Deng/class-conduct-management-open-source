@@ -5,9 +5,9 @@ function hero(title,number,unit,stats,badge){
   return `<section class="dash-hero">${art}<div class="dash-title">${title}${badge?`<small>${badge}</small>`:''}</div><div class="dash-value">${number}<small>${unit}</small></div><div class="dash-stats">${stats.map(([name,n])=>`<div>${name}<strong>${n}</strong></div>`).join('')}</div></section>`;
 }
 
-function chart(rows,score,base,{esc,points,term}){
+function attendanceChart(rows,{esc,term}){
   const groups=new Map();
-  if(!score&&rows.length&&term?.start_date&&term.end_date){
+  if(rows.length&&term?.start_date&&term.end_date){
     const from=new Date(term.start_date+'T00:00:00Z');
     from.setUTCDate(1);
     const to=[term.end_date,new Date(Date.now()+28800000).toISOString().slice(0,10)].sort()[0];
@@ -18,34 +18,69 @@ function chart(rows,score,base,{esc,points,term}){
   }
   for(const row of [...rows].reverse()){
     const day=row.occurred_on;
-    let label=score?day:day.replace(/^(\d{4}-\d\d)-\d\d$/,'$1');
-    if(!score&&/^\d+月$/.test(label))label=[...groups.keys()].find(m=>Number(m.slice(5))===parseInt(day))||day;
-    groups.set(label,(groups.get(label)||0)+(score?Number(row.score_tenths):1));
+    let label=day.replace(/^(\d{4}-\d\d)-\d\d$/,'$1');
+    if(/^\d+月$/.test(label))label=[...groups.keys()].find(m=>Number(m.slice(5))===parseInt(day))||day;
+    groups.set(label,(groups.get(label)||0)+1);
   }
-  const title=score?'得分趋势':'每月考勤记录';
-  let html=`<div class="dash-title"><h2>${title}</h2><span>本学期</span></div>`;
+  let html=`<div class="dash-title"><h2>每月考勤记录</h2><span>本学期</span></div>`;
   if(!groups.size)return html+'<div class="empty">暂无记录</div>';
-  if(!score){
-    const max=Math.max(...groups.values());
-    return html+[...groups].map(([month,n])=>`<div class="dash-bar"><span>${esc(month.replace(/^\d{4}-(\d\d)$/ ,(_,m)=>Number(m)+' 月'))}</span><i><b style="width:${n/max*100}%"></b></i><strong>${n}</strong></div>`).join('');
+  const max=Math.max(...groups.values());
+  return html+[...groups].map(([month,n])=>`<div class="dash-bar"><span>${esc(month.replace(/^\d{4}-(\d\d)$/ ,(_,m)=>Number(m)+' 月'))}</span><i><b style="width:${n/max*100}%"></b></i><strong>${n}</strong></div>`).join('');
+}
+
+// 仅标注月份的记录按学期归年。无法确定月份的期间单独汇总。
+export function scoreMonths(rows,term){
+  const first=term?.start_date?.slice(0,7),last=term?.end_date?.slice(0,7);
+  const groups=new Map();
+  function monthKey(day){
+    if(/^\d{4}-\d{2}-\d{2}$/.test(day))return day.slice(0,7);
+    const match=/^(\d{1,2})月$/.exec(day);
+    if(!match||!first||!last)return '';
+    const mm=match[1].padStart(2,'0');
+    const candidates=[...new Set([first.slice(0,4),last.slice(0,4)])]
+      .map(year=>year+'-'+mm).filter(key=>key>=first&&key<=last);
+    return candidates.length===1?candidates[0]:'';
   }
-  let total=base;
-  const series=[['基础分',base],...[...groups].map(([date,n])=>[date,total+=n])];
-  const values=series.map(item=>item[1]),min=Math.min(...values),max=Math.max(...values);
-  const coords=values.map((n,i)=>[10+380*i/(values.length-1),110-96*(n-min)/(max-min||1)]);
-  const line=coords.map(([x,y],i)=>{
-    if(!i)return `M${x} ${y}`;
-    const [a,b]=coords[i-1],mid=(a+x)/2;
-    return `C${mid} ${b} ${mid} ${y} ${x} ${y}`;
-  }).join('');
-  const ticks=Array.from({length:Math.min(series.length,5)},(_,i)=>Math.round(i*(series.length-1)/Math.min(series.length-1,4)));
-  const label=i=>esc(series[i][0])+' · '+points(values[i])+' 分';
-  return html+`<svg class="dash-curve" role="img" aria-label="从基础分 ${points(base)} 到 ${points(total)} 分" viewBox="0 0 400 132">
-    <defs><linearGradient id="trend-fill" x2="0%" y2="100%"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-    <path d="M0 14H400 M0 62H400 M0 110H400" fill="none" stroke="currentColor" opacity=".18" stroke-dasharray="4"/>
-    <path d="${line}V132H10Z" fill="url(#trend-fill)"/><path d="${line}" stroke="currentColor" stroke-width="3" fill="none"/>
-    ${ticks.map(i=>`<circle cx="${coords[i][0]}" cy="${coords[i][1]}" r="4" stroke="currentColor" stroke-width="2" fill="white"><title>${label(i)}</title></circle>`).join('')}</svg>
-    <div class="dash-labels">${ticks.map(i=>`<span title="${label(i)}">${esc(series[i][0].replace(/^\d{4}-/,'').replace('-','.'))}</span>`).join('')}</div>`;
+  for(const row of rows){
+    const key=monthKey(row.occurred_on);
+    if(!groups.has(key))groups.set(key,{key,plus:0,minus:0,rows:[]});
+    const group=groups.get(key),value=Number(row.score_tenths);
+    group.rows.push(row);
+    if(value>0)group.plus+=value;
+    else group.minus+=value;
+  }
+  return [...groups.values()].sort((a,b)=>b.key.localeCompare(a.key));
+}
+
+export function mountScoreMonths(panel,rows,ctx,now){
+  const groups=scoreMonths(rows,ctx.term);
+  const crossYear=new Set(groups.filter(g=>g.key).map(g=>g.key.slice(0,4))).size>1;
+  const label=key=>!key?'其他期间':(crossYear?key.slice(0,4)+'年':'')+Number(key.slice(5))+' 月';
+  const amount=n=>`<strong class="${n>0?'positive':n<0?'negative':''}">${ctx.signed(n)}</strong>`;
+  const total=groups.reduce((sum,g)=>sum+g.plus+g.minus,0);
+  function summary(){
+    panel.innerHTML='<div class="dash-title"><h2>每月加扣分</h2><span>本学期</span></div>'+
+      (groups.length?`<div class="month-grid month-head"><span>月份</span><span>加分</span><span>扣分</span><span>净变化</span></div>
+        <div class="month-rows">${groups.map((g,i)=>`<button type="button" class="month-grid${g.key===now?' current-month':''}" data-month-index="${i}">
+          <span>${label(g.key)}</span>${amount(g.plus)}${amount(g.minus)}${amount(g.plus+g.minus)}</button>`).join('')}</div>
+        <div class="dash-title month-total"><span>本学期净变化</span>${amount(total)}</div>`:
+        '<div class="empty">本学期暂无操行分记录</div>');
+    panel.querySelectorAll('[data-month-index]').forEach((button,i)=>button.onclick=()=>{
+      const group=groups[i],offset=panel.scrollTop;
+      panel.innerHTML=`<div class="dash-title"><h2>${label(group.key)}明细</h2><button type="button" class="month-back">‹ 返回汇总</button></div>
+        <div class="month-items">${details(group.rows,false,ctx)}</div>`;
+      bindDetails(panel,group.rows,false,ctx);
+      panel.scrollTop=0;
+      const back=panel.querySelector('.month-back');
+      back.focus({preventScroll:true});
+      back.onclick=()=>{
+        summary();
+        panel.scrollTop=offset;
+        panel.querySelector('[data-month-index="'+i+'"]').focus({preventScroll:true});
+      };
+    });
+  }
+  summary();
 }
 
 function details(rows,attendance,ctx,group=false){
@@ -99,4 +134,4 @@ function management(root,user){
   grid.lastElementChild.append(...(tools.length?tools:[feedback]));
 }
 
-export {hero,chart,details,bindDetails,recent,management};
+export {hero,attendanceChart,details,bindDetails,recent,management};

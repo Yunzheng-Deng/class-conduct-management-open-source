@@ -1,4 +1,4 @@
-import {hero,chart,details,bindDetails} from './dashboard.js';
+import {hero,attendanceChart,mountScoreMonths,details,bindDetails} from './dashboard.js';
 
 export function createPersonalPage({state,api,$,$$,esc,heading,points,signed,openDialog,archivedNotice}) {
   let student='',semester='',tab='records',page=1,sequence=0;
@@ -34,7 +34,8 @@ export function createPersonalPage({state,api,$,$$,esc,heading,points,signed,ope
         tag.textContent=Number(now.slice(5))+' 月 '+(score?signed(current.reduce((sum,r)=>sum+r.score_tenths,0)):current.length+' 条');
         root.querySelector('.dash-hero .dash-title')?.append(tag);
       }
-      panel.innerHTML=chart(rows,score,Number(summary.semester?.base_score_tenths??2900),ctx);
+      if(score)mountScoreMonths(panel,rows,ctx,now);
+      else panel.innerHTML=attendanceChart(rows,ctx);
     };
     const banner=score?hero('本学期操行分',points(own?.total),'分',[['基础分',base],['累计加分','+'+points(own?.plus)],['累计扣分','−'+points(own?.minus)]]):
       hero('本学期考勤记录',data.count,'条',[['请假',(own?.leave_count??0)+' 次'],['旷课',(own?.absent_count??0)+' 小节'],['迟到',(own?.late_count??0)+' 次']]);
