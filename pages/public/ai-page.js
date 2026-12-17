@@ -1,6 +1,8 @@
+import {entryPeriods,entryTime,entryLessons} from './entry-periods.js';
+import {bindPeriodPicker} from './period-picker.js';
 import {canRegisterItem} from './permissions.js';
 // DeepSeek AI 前端界面：AI 智能登记（解析预览+人工确认）、AI 数据助手（分析/报告/7天历史）、班长端接入与额度管理。
-import {attendanceKinds, attendancePeriods} from './attendance.js';
+import {attendanceKinds} from './attendance.js';
 
 function formatTokens(n) {
   const num = Number(n) || 0;
@@ -12,7 +14,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
   // 1. AI 智能登记页（单人/批量解析 + 人工勾选核对确认提交）
   async function renderAiEntry() {
     const root = $('#content');
-    let previewItems = [];
+    let previewItems = [], members = [];
     const me = await refreshAiMe();
     if (state.view !== 'aiEntry' || !root.isConnected) return;
 
@@ -27,7 +29,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       </div>
       <section class="card">
         <h2>描述要登记的内容</h2>
-        <textarea id="ai-entry-input" rows="4" maxlength="2000" placeholder="例如：昨天晚自习张三请假，李四旷课第3-4节；今天团日活动王五和赵六各加2分"></textarea>
+        <textarea id="ai-entry-input" rows="4" maxlength="2000" placeholder="例如：今天张三第一节大课请假，李四第二节大课第一小节旷课；今天团日活动王五和赵六各加2分"></textarea>
         <div class="ai-chips">
           <button type="button" data-ai-demo="1">示例：混合批量登记</button>
           <button type="button" data-ai-demo="2">示例：批量操行分加分</button>
@@ -53,6 +55,61 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       box.focus();
     });
 
+    function editPreview(idx) {
+      const item=previewItems[idx];
+      const form=document.createElement('form');
+      form.className='ai-edit';
+      form.innerHTML=`
+        <label>学生<select name="member" required><option value="">请选择学生</option>${members.map(m=>`<option value="${esc(m.memberId)}" ${m.memberId===item.memberId?'selected':''}>${esc(m.studentName)} · ${esc(m.studentNo)}</option>`).join('')}</select></label>
+        <label>日期<input name="date" type="date" required value="${esc(item.date)}"></label>
+        <label>登记类型<select name="kind">${Object.entries({...attendanceKinds,score:'操行分'}).map(([k,v])=>`<option value="${k}" ${k===(item.kind||item.type)?'selected':''}>${v}</option>`).join('')}</select></label>
+        <div data-time><input name="time" type="hidden"><button type="button" data-pick></button></div>
+        <label data-score>分值（扣分填负数）<input name="amount" type="number" step="0.5" required></label>
+        <label>事由<input name="reason" maxlength="80" value="${esc(item.reason||'')}"></label>
+        <div class="actions"><button type="button" data-cancel>取消</button><button class="primary" type="submit">保存修改</button></div>`;
+      const f=form.elements;
+      f.time.value=entryTime(item.periods||[]);
+      f.amount.value=item.type==='score'?item.scoreTenths/10:'';
+      bindPeriodPicker(f.time);
+      const update=()=>{
+        const score=f.kind.value==='score';
+        $('[data-time]',form).hidden=score;
+        $('[data-score]',form).hidden=!score;
+        f.amount.disabled=!score;
+        $('[data-pick]',form).textContent=f.time.value||'选择时间与课节';
+      };
+      f.time.onchange=f.kind.onchange=update;
+      update();
+      const list=$('#ai-preview-list',root);
+      const row=list.children[idx];
+      row.replaceWith(form);
+      const lock=value=>{
+        for(const btn of $$('[data-edit],#ai-commit-btn,#ai-parse-btn',root))btn.disabled=value;
+      };
+      lock(true);
+      $('[data-cancel]',form).onclick=()=>{form.replaceWith(row);lock(false);};
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const kind=f.kind.value, reason=f.reason.value.trim();
+        const m=members.find(m=>m.memberId===f.member.value);
+        if(!m)return toast('请选择学生');
+        const next={...m,date:f.date.value,reason,index:item.index,checked:item.checked||!!item.warnings?.length,warnings:[]};
+        if(kind==='score'){
+          if(!Number(f.amount.value)||!reason)return toast('请填写非零分值和事由');
+          Object.assign(next,{type:'score',scoreTenths:Math.round(Number(f.amount.value)*10)});
+        }else{
+          const periods=entryPeriods(f.time.value);
+          if(!periods.length)return toast('请选择时间与课节');
+          if(kind==='leave'&&!reason)return toast('请填写请假事由');
+          Object.assign(next,{type:'attendance',kind,periods,deductionTenths:kind==='absent'?entryLessons(periods)*20:kind==='late'?10:0});
+        }
+        if(!canRegisterItem(state.permissions,next))return toast('未开通对应登记权限');
+        previewItems[idx]=next;
+        lock(false);
+        renderPreview();
+      };
+    }
+
     function renderPreview() {
       const card = $('#ai-preview-card', root);
       const list = $('#ai-preview-list', root);
@@ -68,10 +125,10 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
           ? (item.kind === 'leave' ? '不扣分' : `−${points(item.deductionTenths || 0)} 分`)
           : `${signed(item.scoreTenths)} 分`;
         const detailText = isAtt
-          ? `${esc(item.date)} · ${esc(attendancePeriods(item.periods))} · ${esc(item.reason)}`
+          ? `${esc(item.date)} · ${esc(entryTime(item.periods)||'待选课节')} · ${esc(item.reason)}`
           : `${esc(item.date)} · ${esc(item.reason)}`;
-        return `<label class="ai-preview-item${hasWarn ? ' has-warn' : ''}">
-          <input type="checkbox" data-preview-check="${idx}" ${item.checked && item.memberId ? 'checked' : ''} ${item.blocked || !item.memberId ? 'disabled' : ''}>
+        return `<div class="ai-preview-item${hasWarn ? ' has-warn' : ''}">
+          <input type="checkbox" data-preview-check="${idx}" ${item.checked && item.memberId ? 'checked' : ''} ${item.blocked || !item.memberId || (isAtt&&!item.periods.length) ? 'disabled' : ''}>
           <div class="ai-preview-body">
             <div>
               <span class="ai-tag ${isAtt ? 'att' : 'sco'}">${isAtt ? '考勤 · ' + (attendanceKinds[item.kind] || item.kind) : '操行分'}</span>
@@ -80,10 +137,12 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
               <strong style="float:right" class="${isAtt ? (item.kind === 'leave' ? 'muted' : 'negative') : (item.scoreTenths > 0 ? 'positive' : 'negative')}">${esc(valText)}</strong>
             </div>
             <div class="muted" style="margin-top:4px">${detailText}</div>
+            <button type="button" data-edit="${idx}">修改</button>
             ${hasWarn ? `<div class="ai-warn-text">⚠ ${esc((item.warnings || ['未能匹配学生学号']).join('；'))}</div>` : ''}
           </div>
-        </label>`;
+        </div>`;
       }).join('');
+      $$('[data-edit]',list).forEach(btn=>btn.onclick=()=>editPreview(Number(btn.dataset.edit)));
       $$('[data-preview-check]', list).forEach(cb => cb.onchange = () => {
         previewItems[Number(cb.dataset.previewCheck)].checked = cb.checked;
         const c = previewItems.filter(i => !i.blocked && i.checked && i.memberId).length;
@@ -97,6 +156,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       const text = $('#ai-entry-input', root).value.trim();
       if (!text) { toast('请先输入要登记的内容'); return; }
       const res = await api('/ai/parse-entry', { text, semesterId: state.semester });
+      members = res.members || [];
       previewItems = (res.items || []).map(item=>canRegisterItem(state.permissions,item)?item:
         {...item,checked:false,blocked:true,warnings:['未开通对应登记权限']});
       if (!previewItems.length) { toast('未解析出有效记录，请补充姓名和事项重试'); }
@@ -251,7 +311,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
     };
   }
 
-  // 3. 班长端：DeepSeek 班级独立接入 + 成员开关、自定义 Token 额度与批量管理
+  // 3. 班长端：DeepSeek V4.1 Flash + 成员开关、自定义 Token 额度与批量管理
   async function renderAiAdmin() {
     const root = $('#content');
     const [cfg, quotaData] = await Promise.all([api('/ai/config'), api('/ai/quotas')]);
@@ -260,15 +320,11 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
 
     root.innerHTML = heading('AI 接入与额度管理', `软件技术 ${esc(cfg.classNumber)} 班独立 DeepSeek 接入配置与成员 Token 分配。`) + `
       <section class="card">
-        <div class="table-title"><h2>DeepSeek 班级独立接入</h2><span class="ai-badge">${cfg.configured ? '已接入' : '未配置'}</span></div>
+        <div class="table-title"><h2>DeepSeek V4.1 Flash</h2><span class="ai-badge">${cfg.configured ? '已接入' : '未配置'}</span></div>
         <form id="ai-config-form">
           <label for="ai-api-key">DeepSeek API Key ${cfg.apiKeyMask ? `<span class="muted">（当前已保存：${esc(cfg.apiKeyMask)}，留空则不修改）</span>` : ''}</label>
           <input id="ai-api-key" name="apiKey" type="password" autocomplete="off" placeholder="${cfg.configured ? '留空保持原 Key，或粘贴新 Key 覆盖' : '粘贴本班的 DeepSeek API Key (sk-...)'}">
-          <label for="ai-model">默认模型</label>
-          <select id="ai-model" name="model">
-            <option value="deepseek-chat" ${cfg.model === 'deepseek-chat' ? 'selected' : ''}>deepseek-chat（推荐 · 响应快）</option>
-            <option value="deepseek-reasoner" ${cfg.model === 'deepseek-reasoner' ? 'selected' : ''}>deepseek-reasoner（深度推理分析）</option>
-          </select>
+
           <label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer">
             <input type="checkbox" id="ai-service-enabled" ${cfg.enabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--mint)">
             <span>开启本班 AI 服务总开关</span>
@@ -295,7 +351,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
           <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:13px"><input type="checkbox" id="ai-select-all" style="width:16px;height:16px;accent-color:var(--mint)">全选</label>
           <button type="button" id="ai-batch-on">批量开启</button>
           <button type="button" id="ai-batch-off">批量关闭</button>
-          <input type="number" id="ai-batch-limit" min="0" step="1000" placeholder="批量额度如 50000">
+          <input type="number" id="ai-batch-limit" min="0" step="1000" placeholder="批量额度">
           <button type="button" id="ai-batch-set" class="primary">批量设额度</button>
         </div>
         <div id="ai-member-list">
@@ -304,12 +360,12 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
               <input type="checkbox" class="ai-member-check" value="${esc(r.userId)}">
               <div class="ai-member-info">
                 <strong>${esc(r.name)} <span class="muted" style="font-weight:400">${esc(r.officeName || (r.role === 'admin' ? '班长' : '学生'))}</span></strong>
-                <small>学号 ${esc(r.studentNo)} · 已用 ${r.tokensUsed.toLocaleString()} / 剩 ${r.remaining.toLocaleString()}（${r.requestCount}次）</small>
+                <small>学号 ${esc(r.studentNo)} · 已用 ${r.tokensUsed.toLocaleString()} / 剩 <span data-remaining>${r.remaining.toLocaleString()}</span>（${r.requestCount}次）</small>
               </div>
               <div class="ai-member-controls">
                 <input type="number" class="ai-quota-input" min="0" step="1000" value="${r.tokenLimit}" aria-label="${esc(r.name)}的Token额度">
                 <button type="button" data-save-quota="${esc(r.userId)}">保存额度</button>
-                <button type="button" class="ai-toggle" role="switch" aria-checked="${r.enabled ? 'true' : 'false'}" data-toggle-ai="${esc(r.userId)}" title="${r.enabled ? '已开启' : '已关闭'}"></button>
+                <button type="button" class="ai-toggle" role="switch" aria-label="${esc(r.name)}的 AI 权限" aria-checked="${r.enabled ? 'true' : 'false'}" data-toggle-ai="${esc(r.userId)}" title="${r.enabled ? '已开启' : '已关闭'}"></button>
               </div>
             </div>
           `).join('')}
@@ -321,9 +377,8 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       e.preventDefault();
       busy(e.submitter, async () => {
         const apiKey = $('#ai-api-key', root).value.trim();
-        const model = $('#ai-model', root).value;
         const enabled = $('#ai-service-enabled', root).checked;
-        await api('/ai/config', { apiKey, model, enabled });
+        await api('/ai/config', { apiKey, enabled });
         await refreshAiMe();
         toast('DeepSeek 接入配置已保存');
         await renderAiAdmin();
@@ -332,8 +387,7 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
 
     $('#ai-test-btn', root).onclick = e => busy(e.currentTarget, async () => {
       const apiKey = $('#ai-api-key', root).value.trim();
-      const model = $('#ai-model', root).value;
-      const res = await api('/ai/config/test', { apiKey, model });
+      const res = await api('/ai/config/test', { apiKey });
       toast(`DeepSeek 连通成功（${res.model} · ${res.latencyMs}ms）`);
     });
 
@@ -342,15 +396,59 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       $$('.ai-member-check', root).forEach(c => { c.checked = e.target.checked; });
     };
 
-    async function batchUpdate(payload, btn, msg) {
-      const userIds = getSelectedIds();
-      if (!userIds.length) { toast('请先勾选需要操作的成员'); return; }
+    const list = $('#ai-member-list', root);
+    const members = new Map(rows.map((r,i) => [r.userId, {r, el:list.children[i]}]));
+    function showSwitch(el, enabled) {
+      const toggle = $('.ai-toggle', el);
+      toggle.setAttribute('aria-checked', String(enabled));
+      toggle.title = enabled ? '已开启' : '已关闭';
+    }
+
+    async function saveMembers(ids, payload, btn, message) {
+      if (!ids.length) return toast('请先勾选需要操作的成员');
+      const targets = ids.map(id => members.get(id));
+      if (targets.some(m => m.saving)) return toast('所选成员正在保存，请稍候');
+      const switching = payload.enabled !== undefined;
       await busy(btn, async () => {
-        const res = await api('/ai/quotas', { userIds, ...payload });
-        await refreshAiMe();
-        toast(`${msg}（共 ${res.updated} 人）`);
-        await renderAiAdmin();
+        for (const m of targets) {
+          m.saving = true;
+          $('.ai-toggle', m.el).disabled = true;
+          if (switching) showSwitch(m.el, payload.enabled);
+          else $('.ai-quota-input', m.el).disabled = true;
+        }
+        try {
+          const res = await api('/ai/quotas', { userIds:ids, ...payload });
+          if (!list.isConnected) return;
+          if (res.updated !== ids.length) {
+            toast('成员名单有变化，正在重新加载');
+            return renderAiAdmin();
+          }
+          for (const {r,el} of targets) {
+            if (switching) r.enabled = payload.enabled;
+            else {
+              r.tokenLimit = Math.floor(payload.tokenLimit);
+              $('.ai-quota-input', el).value = r.tokenLimit;
+              $('[data-remaining]', el).textContent = Math.max(0,r.tokenLimit-r.tokensUsed).toLocaleString();
+            }
+          }
+          if (switching) $('.ai-stat-cell strong', root).textContent =
+            rows.filter(r => r.enabled).length + ' / ' + cfg.stats.totalUsers;
+          if (ids.includes(state.user.id)) void refreshAiMe();
+          toast(message);
+        } finally {
+          for (const m of targets) {
+            m.saving = false;
+            showSwitch(m.el, m.r.enabled);
+            $('.ai-toggle', m.el).disabled = false;
+            $('.ai-quota-input', m.el).disabled = false;
+          }
+        }
       });
+    }
+
+    function batchUpdate(payload, btn, msg) {
+      const ids = getSelectedIds();
+      return saveMembers(ids, payload, btn, msg + '（共 ' + ids.length + ' 人）');
     }
 
     $('#ai-batch-on', root).onclick = e => batchUpdate({ enabled: true }, e.currentTarget, '已批量开启 AI 权限');
@@ -361,28 +459,19 @@ export function createAiPages({ state, api, $, $$, esc, heading, busy, toast, po
       batchUpdate({ tokenLimit: Number(val) }, e.currentTarget, `已批量设置额度为 ${Number(val).toLocaleString()} Tokens`);
     };
 
-    $$('[data-save-quota]', root).forEach(btn => btn.onclick = () => {
-      const userId = btn.dataset.saveQuota;
-      const rowEl = root.querySelector(`[data-user-row="${userId}"]`);
-      const limit = Number($('.ai-quota-input', rowEl).value);
-      busy(btn, async () => {
-        await api('/ai/quotas', { userId, tokenLimit: limit });
-        await refreshAiMe();
-        toast('个人额度已更新');
-        await renderAiAdmin();
-      });
-    });
-
-    $$('[data-toggle-ai]', root).forEach(btn => btn.onclick = () => {
-      const userId = btn.dataset.toggleAi;
-      const next = btn.getAttribute('aria-checked') !== 'true';
-      busy(null, async () => {
-        await api('/ai/quotas', { userId, enabled: next });
-        await refreshAiMe();
-        toast(next ? '已开启该成员 AI 权限' : '已关闭该成员 AI 权限');
-        await renderAiAdmin();
-      });
-    });
+    list.onclick = e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const id = btn.closest('[data-user-row]').dataset.userRow;
+      const {r,el} = members.get(id);
+      if (btn.hasAttribute('data-toggle-ai')) {
+        saveMembers([id], {enabled:!r.enabled}, null, r.enabled ? '已关闭该成员 AI 权限' : '已开启该成员 AI 权限');
+      } else {
+        const value = $('.ai-quota-input', el).value;
+        if (!value) return toast('请输入额度');
+        saveMembers([id], {tokenLimit:Number(value)}, btn, '个人额度已更新');
+      }
+    };
   }
 
   return { renderAiEntry, renderAiChat, renderAiAdmin };

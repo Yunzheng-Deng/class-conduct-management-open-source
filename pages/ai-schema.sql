@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS ai_config (
   provider TEXT NOT NULL DEFAULT 'deepseek',
   api_key_enc TEXT NOT NULL DEFAULT '',
   api_key_mask TEXT NOT NULL DEFAULT '',
-  model TEXT NOT NULL DEFAULT 'deepseek-chat',
+  model TEXT NOT NULL DEFAULT 'deepseek-flash',
   enabled INTEGER NOT NULL DEFAULT 1,
   updated_by TEXT,
   updated_at TEXT NOT NULL

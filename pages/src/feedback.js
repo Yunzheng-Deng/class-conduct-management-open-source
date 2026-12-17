@@ -6,6 +6,11 @@ export function createFeedbackRoutes({stmt,first,fail,json,clean,body,now,uuid})
     if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!keys.includes(key)))fail(400,'反馈内容格式无效');
   };
   return async function feedback(request,db,user,url){
+    if(url.pathname==='/api/feedback/pending-count'&&request.method==='GET'){
+      if(user.role!=='admin')fail(403,'只有班长可以查看全部反馈');
+      const row=await first(db,"SELECT COUNT(*) AS n FROM feedback WHERE status IN ('open','processing')",[]);
+      return json({count:row.n});
+    }
     if(url.pathname==='/api/feedback'&&request.method==='GET'){
       const p=url.searchParams,scope=p.get('scope')|| (user.role==='admin'?'all':'mine');
       if(!['all','mine'].includes(scope))fail(400,'反馈范围无效');

@@ -81,11 +81,13 @@ test('DeepSeek AI：班级独立接入、按人自定义额度、智能登记人
     ...s.env,
     AI_FETCH:async(_url,init)=>{
       const req=JSON.parse(init.body);
+      assert.equal(req.model,'deepseek-flash');
+      assert.equal(req.thinking.type,'disabled');
       const isParse=req.response_format?.type==='json_object';
       const content=isParse
         ? JSON.stringify({
             items:[
-              {type:'attendance',studentName:'测试乙',date:'2026-10-20',kind:'absent',periods:[1,2],reason:'旷课'},
+              {type:'attendance',studentName:'测试乙',date:'2026-10-20',kind:'absent',periodText:'第一节大课',periods:[1],reason:'旷课'},
               {type:'score',studentName:'测试甲',studentNo:'A003',date:'2026-10-20',reason:'团日活动',points:2.0}
             ]
           })
@@ -113,6 +115,9 @@ test('DeepSeek AI：班级独立接入、按人自定义额度、智能登记人
     data:{apiKey:'sk-test-deepseek-secret-9988',model:'deepseek-chat',enabled:true}
   })).value;
   assert.equal(savedCfg.configured,true);
+  assert.equal(savedCfg.model,'deepseek-flash');
+  s.env.DB.sqlite.prepare("UPDATE ai_config SET model='deepseek-reasoner' WHERE id='default'").run();
+  assert.equal((await call('/api/ai/config',{cookie:adminA})).value.model,'deepseek-flash');
   assert.ok(!savedCfg.apiKeyMask.includes('secret'));
   const rawStored=s.env.DB.sqlite.prepare("SELECT api_key_enc FROM ai_config WHERE id='default'").get();
   assert.ok(rawStored.api_key_enc.startsWith('v1:'),'API Key 必须加密存储');
@@ -142,9 +147,11 @@ test('DeepSeek AI：班级独立接入、按人自定义额度、智能登记人
   const beforeAttCnt=s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records').get().n;
   const parsed=(await call('/api/ai/parse-entry',{
     cookie:cadreA,
-    data:{semesterId:'Acurrent',text:'今天第1-2节测试乙旷课；测试甲(A003)团日活动加2分'}
+    data:{semesterId:'Acurrent',text:'今天第一节大课测试乙旷课；测试甲(A003)团日活动加2分'}
   })).value;
   assert.equal(parsed.items.length,2);
+  assert.deepEqual(parsed.items[0].periods,[1,2]);
+  assert.equal(parsed.items[0].deductionTenths,40);
   assert.equal(s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM score_records').get().n,beforeScoreCnt,'解析阶段不得自动入库');
   assert.equal(s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records').get().n,beforeAttCnt,'解析阶段不得自动入库');
 
@@ -154,6 +161,7 @@ test('DeepSeek AI：班级独立接入、按人自定义额度、智能登记人
     data:{semesterId:'Acurrent',items:parsed.items}
   })).value;
   assert.equal(committed.saved,2);
+  assert.deepEqual(JSON.parse(s.env.DB.sqlite.prepare('SELECT periods FROM attendance_records ORDER BY rowid DESC LIMIT 1').get().periods),['第一节大课']);
   assert.equal(s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records').get().n,beforeAttCnt+1);
   // 1 条直接操行分 + 1 条旷课联动扣分 = +2
   assert.equal(s.env.DB.sqlite.prepare('SELECT COUNT(*) n FROM score_records').get().n,beforeScoreCnt+2);

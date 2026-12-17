@@ -6,6 +6,18 @@ function client(env){return async(path,{cookie,data,status=200,originHeader=orig
  const value=await response.json();assert.equal(response.status,status,JSON.stringify(value));return {value,response};
 };}
 async function login(call,no){const r=await call('/api/login',{data:{studentNo:no,password}});return r.response.headers.get('set-cookie').split(';')[0];}
+test('反馈角标仅班长可查，解决后清零',async t=>{
+ const s=await fixture();t.after(()=>s.close());const call=client(s.env);
+ const student=await login(call,'A003'),cookie=await login(call,'A001'),path='/api/feedback/pending-count';
+ await call(path,{cookie:student,status:403});
+ const {value:{id}}=await call('/api/feedback',{cookie:student,data:data('badge'),status:201});
+ const check=async count=>assert.deepEqual((await call(path,{cookie})).value,{count});
+ await check(1);
+ await call('/api/feedback/'+id,{cookie,data:{version:1,status:'processing',reply:'处理中'}});
+ await check(1);
+ await call('/api/feedback/'+id,{cookie,data:{version:2,status:'resolved',reply:'已解决'}});
+ await check(0);
+});
 const data=(id,extra={})=>({submissionId:id,category:'issue',title:'页面显示问题',message:'提交具体问题和建议。',...extra});
 test('反馈：学生、班委、班长、导员都能提交，学生和班委仅看本人，跨班隔离',async t=>{
  const s=await fixture();t.after(()=>s.close());const call=client(s.env),people={};

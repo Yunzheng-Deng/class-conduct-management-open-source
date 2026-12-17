@@ -1,8 +1,9 @@
+import {entryPeriods,entryLessons} from '../public/entry-periods.js';
 import {canRegisterAny,canRegisterItem} from '../public/permissions.js';
 // DeepSeek AI 服务：各班班长独立接入、按人自定义 Token 额度、智能登记预览与人工确认、数据分析及 7 天对话历史。
 
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
-const ALLOWED_MODELS = new Set(['deepseek-chat', 'deepseek-reasoner']);
+const AI_MODEL = 'deepseek-flash';
 const HISTORY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const AI_TABLE_STATEMENTS = [
@@ -11,7 +12,7 @@ const AI_TABLE_STATEMENTS = [
     provider TEXT NOT NULL DEFAULT 'deepseek',
     api_key_enc TEXT NOT NULL DEFAULT '',
     api_key_mask TEXT NOT NULL DEFAULT '',
-    model TEXT NOT NULL DEFAULT 'deepseek-chat',
+    model TEXT NOT NULL DEFAULT 'deepseek-flash',
     enabled INTEGER NOT NULL DEFAULT 1,
     updated_by TEXT,
     updated_at TEXT NOT NULL
@@ -162,15 +163,16 @@ export function createAiRoutes({
     return { cfg, quota, remaining, apiKey };
   }
 
-  async function callDeepSeek(env, { apiKey, model, messages, jsonMode = false, maxTokens = 1600, temperature = 0.3 }) {
+  async function callDeepSeek(env, { apiKey, messages, jsonMode = false, maxTokens = 1600, temperature = 0.3 }) {
     const fetcher = env.AI_FETCH || fetch;
     const payload = {
-      model: ALLOWED_MODELS.has(model) ? model : 'deepseek-chat',
+      model: AI_MODEL,
+      thinking: { type: 'disabled' },
       messages,
       max_tokens: maxTokens,
       temperature
     };
-    if (jsonMode && payload.model === 'deepseek-chat') {
+    if (jsonMode) {
       payload.response_format = { type: 'json_object' };
     }
     const response = await fetcher(DEEPSEEK_ENDPOINT, {
@@ -238,7 +240,7 @@ export function createAiRoutes({
         canUse,
         canParse,
         canBatch,
-        model: cfg?.model || 'deepseek-chat',
+        model: AI_MODEL,
         tokenLimit,
         tokensUsed,
         remaining,
@@ -264,7 +266,7 @@ export function createAiRoutes({
         classNumber: classNumber(user),
         configured: Boolean(cfg?.api_key_enc),
         enabled: cfg ? Boolean(cfg.enabled) : true,
-        model: cfg?.model || 'deepseek-chat',
+        model: AI_MODEL,
         apiKeyMask: cfg?.api_key_mask || '',
         updatedAt: cfg?.updated_at || null,
         stats: {
@@ -284,7 +286,6 @@ export function createAiRoutes({
       const data = await body(request);
       const existing = await loadConfig(db);
       const rawKey = typeof data.apiKey === 'string' ? data.apiKey.trim() : '';
-      const model = ALLOWED_MODELS.has(data.model) ? data.model : (existing?.model || 'deepseek-chat');
       const enabled = data.enabled === undefined ? (existing ? Number(existing.enabled) : 1) : (data.enabled ? 1 : 0);
       let apiKeyEnc = existing?.api_key_enc || '';
       let apiKeyMask = existing?.api_key_mask || '';
@@ -305,7 +306,7 @@ export function createAiRoutes({
             model=excluded.model,
             enabled=excluded.enabled,
             updated_by=excluded.updated_by,
-            updated_at=excluded.updated_at`, [apiKeyEnc, apiKeyMask, model, enabled, user.id, t])
+            updated_at=excluded.updated_at`, [apiKeyEnc, apiKeyMask, AI_MODEL, enabled, user.id, t])
       ];
       // 首次接入时自动为班长本人开通默认额度，后续可自由修改
       if (apiKeyEnc) {
@@ -315,7 +316,7 @@ export function createAiRoutes({
         }
       }
       await db.batch(statements);
-      return json({ saved: true, configured: Boolean(apiKeyEnc), apiKeyMask, model, enabled: Boolean(enabled) });
+      return json({ saved: true, configured: Boolean(apiKeyEnc), apiKeyMask, model: AI_MODEL, enabled: Boolean(enabled) });
     }
 
     // 4. 班长：测试 DeepSeek 连通性
@@ -326,11 +327,9 @@ export function createAiRoutes({
       let apiKey = typeof data.apiKey === 'string' && data.apiKey.trim() ? data.apiKey.trim() : '';
       if (!apiKey && existing?.api_key_enc) apiKey = await decryptApiKey(existing.api_key_enc, keySeed(env, user));
       if (!apiKey) fail(400, '请先输入或保存 DeepSeek API Key');
-      const model = ALLOWED_MODELS.has(data.model) ? data.model : (existing?.model || 'deepseek-chat');
       const started = Date.now();
       const res = await callDeepSeek(env, {
         apiKey,
-        model,
         messages: [{ role: 'user', content: '回复OK' }],
         maxTokens: 8,
         temperature: 0
@@ -398,23 +397,15 @@ export function createAiRoutes({
       const targets = ids.filter(id => validIds.has(id));
       if (!targets.length) fail(404, '未找到有效的班级成员');
 
-      const statements = [];
-      for (const targetId of targets) {
-        const cur = await loadQuota(db, targetId);
-        const nextEnabled = enabledVal === null ? Number(cur.enabled || 0) : enabledVal;
-        const nextLimit = limitVal === null ? Number(cur.token_limit || 0) : limitVal;
-        const nextUsed = resetUsed ? 0 : Number(cur.tokens_used || 0);
-        const nextCount = resetUsed ? 0 : Number(cur.request_count || 0);
-        statements.push(stmt(db, `INSERT INTO ai_user_quotas (user_id,enabled,token_limit,tokens_used,request_count,updated_by,updated_at)
-          VALUES (?,?,?,?,?,?,?)
-          ON CONFLICT(user_id) DO UPDATE SET
-            enabled=excluded.enabled,
-            token_limit=excluded.token_limit,
-            tokens_used=excluded.tokens_used,
-            request_count=excluded.request_count,
-            updated_by=excluded.updated_by,
-            updated_at=excluded.updated_at`, [targetId, nextEnabled, nextLimit, nextUsed, nextCount, user.id, t]));
-      }
+      // 仅写入请求指定的字段，避免逐人查询和覆盖并发产生的用量。
+      const updates = ['updated_by=excluded.updated_by','updated_at=excluded.updated_at'];
+      if (hasEnabled) updates.push('enabled=excluded.enabled');
+      if (hasLimit) updates.push('token_limit=excluded.token_limit');
+      if (resetUsed) updates.push('tokens_used=0','request_count=0');
+      const statements = targets.map(id => stmt(db, `INSERT INTO ai_user_quotas
+        (user_id,enabled,token_limit,tokens_used,request_count,updated_by,updated_at)
+        VALUES (?,?,?,0,0,?,?) ON CONFLICT(user_id) DO UPDATE SET ${updates.join(',')}`,
+        [id, enabledVal ?? 0, limitVal ?? 0, user.id, t]));
       await db.batch(statements);
       return json({ saved: true, updated: targets.length });
     }
@@ -423,7 +414,7 @@ export function createAiRoutes({
     if (path === '/api/ai/parse-entry' && method === 'POST') {
       if (requirePermission) await requirePermission(db, user, 'ai.register', '当前账号未开通 AI 登记权限');
       if(resolvePermissions&&!canRegisterAny(await resolvePermissions(db,user)))fail(403,'请先开通考勤或操行分登记权限');
-      const { cfg, quota, apiKey } = await requireAiAccess(env, db, user, { needWrite: true });
+      const { quota, apiKey } = await requireAiAccess(env, db, user, { needWrite: true });
       const data = await body(request);
       const text = clean(data.text, '登记描述', 2000);
       const semester = await current(db, data.semesterId ? clean(data.semesterId, '学期ID', 80) : null);
@@ -442,7 +433,8 @@ export function createAiRoutes({
         '- 操行分字段：{ "type": "score", "studentName": "姓名", "studentNo": "学号(可选)", "date": "YYYY-MM-DD", "reason": "事由", "points": 0.5的倍数(加分为正、扣分为负) }',
         '规则：',
         '1. 如果一句话提到多人，拆成多条 item，每人一条。',
-        '2. 旷课按每小节自动扣2分，periods 优先用整数数组如 [3,4]，晚自习用 ["晚自习"] 或 "晚自习"。',
+        '2. 每人分别提取节次。第一至第四节大课分别是[1,2]、[3,4]、[5,6]、[7,8]。第一节小课是[1]，第八小节是[8]。第二节大课第一小节是[3]。下午第一节大课是[5,6]。全天、上午、下午、晚自习保留原词。未说时间用[]，禁止猜测。',
+        '单个明确大课或小课另填 periodText，照抄该人的原文节次，例如第一节大课、第一节小课、第二节大课第二小节。范围、多个节次和带上午下午的描述仅填换算后的 periods。',
         '3. 操行分分值必须是 0.5 的倍数。',
         '4. 只返回合法 JSON，不要附加任何解释或 Markdown 代码块。',
         '本班学生名单：' + members.map(m => `${m.name}(${m.student_no})`).join('、'),
@@ -451,7 +443,6 @@ export function createAiRoutes({
 
       const aiResult = await callDeepSeek(env, {
         apiKey,
-        model: cfg.model || 'deepseek-chat',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: text }
@@ -493,15 +484,11 @@ export function createAiRoutes({
         const occurredOn = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || '')) ? String(raw.date) : today;
         if (raw.type === 'attendance') {
           const kind = ['leave', 'absent', 'late'].includes(raw.kind) ? raw.kind : 'leave';
-          let periods = [];
-          if (Array.isArray(raw.periods)) {
-            periods = raw.periods.map(p => String(p).trim()).filter(Boolean);
-          } else if (typeof raw.periods === 'string' && raw.periods.trim()) {
-            periods = raw.periods.split(/[,，、\s]+/).filter(Boolean);
-          }
-          if (!periods.length) periods = ['1'];
-          const numericPeriods = periods.map(p => Number(p)).filter(n => Number.isInteger(n) && n >= 1 && n <= 12);
-          const deductionTenths = kind === 'absent' ? (Math.max(1, numericPeriods.length || periods.length) * 20) : (kind === 'late' ? 10 : 0);
+          const source = String(raw.periodText || '').trim();
+          const original = source && text.includes(source) ? entryPeriods(source) : [];
+          const periods = original.length ? original : entryPeriods(raw.periods);
+          if (!periods.length) warnings.push('请修改并选择课节');
+          const deductionTenths = kind === 'absent' ? entryLessons(periods)*20 : kind === 'late' ? 10 : 0;
           return {
             index: idx,
             type: 'attendance',
@@ -511,7 +498,7 @@ export function createAiRoutes({
             studentName: matched?.name || String(raw.studentName || ''),
             date: occurredOn,
             kind,
-            periods: numericPeriods.length ? numericPeriods : periods,
+            periods,
             reason: String(raw.reason || (kind === 'leave' ? '请假' : kind === 'absent' ? '旷课' : '迟到')).slice(0, 80),
             deductionTenths,
             warnings,
@@ -539,6 +526,7 @@ export function createAiRoutes({
       return json({
         semesterId: semester.id,
         items,
+        members:members.map(m=>({memberId:m.semester_student_id,studentNo:m.student_no,studentName:m.name})),
         tokensUsed: aiResult.totalTokens,
         remaining: Math.max(0, Number(quota.token_limit || 0) - nextUsed)
       });
@@ -610,7 +598,7 @@ export function createAiRoutes({
 
     // 10. AI 数据分析 / 周报 / 月报 / 自定义报告对话
     if (path === '/api/ai/chat' && method === 'POST') {
-      const { cfg, quota, apiKey } = await requireAiAccess(env, db, user);
+      const { quota, apiKey } = await requireAiAccess(env, db, user);
       await pruneExpiredHistory(db);
       const data = await body(request);
       const userMessage = clean(data.message, '提问内容', 2000);
@@ -696,7 +684,6 @@ export function createAiRoutes({
 
       const aiResult = await callDeepSeek(env, {
         apiKey,
-        model: cfg.model || 'deepseek-chat',
         messages,
         maxTokens: 1800,
         temperature: 0.4

@@ -38,7 +38,8 @@
 .dock-shell .hub-link{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:14px 16px;height:auto;background:var(--glass);border:1px solid white;border-radius:22px;color:inherit;margin:10px 0;box-shadow:0 8px 24px #1846330a}
 .dock-shell .hub-link:hover{background:white}
 .hub-link i{background:#d7f1e6;color:var(--mint);border-radius:14px;width:42px;height:42px}
-.hub-link[data-nav=feedback] i{color:#ad690d;background:#fff0d5}
+.hub-link[data-nav=feedback] i{position:relative}
+.hub-link i .feedback-count{position:absolute;top:-5px;right:-6px;min-width:18px;padding:0 4px;box-sizing:border-box;border-radius:12px;background:#c92c39;color:white;font:600 11px/18px system-ui;text-align:center;box-shadow:0 0 0 2px white}
 .hub-link span{flex:1}
 .hub-link small,.version-note{display:block;color:#567368;font-size:13px;font-weight:400}
 .hub-link>svg{width:16px;opacity:.65}

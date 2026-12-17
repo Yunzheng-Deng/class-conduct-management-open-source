@@ -1,3 +1,4 @@
+import {entryPeriods,entryTime,entryLessons} from '../public/entry-periods.js';
 import {attendanceCountItems} from './attendance-counts.js';
 import {verifyConsistencySnapshot} from './consistency.js';
 import {recordEditor,recordOperator,recordWriter} from './record-operators.js';
@@ -1027,14 +1028,14 @@ const aiRoutes=createAiRoutes({
     },semester));
   },
   commitAttendanceItem:async({db,user,semester,item})=>{
-    const rawPeriods=Array.isArray(item.periods)?item.periods:[];
-    const allInts=rawPeriods.length>0&&rawPeriods.every(n=>Number.isInteger(n)&&n>=1&&n<=30);
+    const rawPeriods=entryPeriods(item.periods);
+    if(!rawPeriods.length)fail(400,'请选择时间与课节');
     const payload={
       semesterId:semester.id,memberIds:[item.memberId],date:item.date,
       kind:item.kind,
-      ...(allInts?{periods:rawPeriods}:{timeText:rawPeriods.join('、')||String(item.periods||'')}),
+      timeText:entryTime(rawPeriods),
       reason:item.reason||(item.kind==='leave'?'请假':''),
-      ...(item.kind==='absent'?{lessonCount:Math.max(1,rawPeriods.length||1)}:{}),
+      ...(item.kind==='absent'?{lessonCount:entryLessons(rawPeriods)}:{}),
       ...(item.kind==='late'?{deductionPoints:Number(item.deductionTenths||10)/10}:{}),
       submissionId:'ai-'+uuid(),confirmDuplicate:true
     };
